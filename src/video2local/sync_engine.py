@@ -150,6 +150,8 @@ class SyncEngine:
                             **({"filename_stem": filename_stem} if collision_policy == "timestamp" else {}),
                         )
                         downloaded_count += 1
+                        if getattr(self, "activity_callback", None):
+                            self.activity_callback(f"下载完成 {metadata.video_id}: {local_path}")
                         report_rows.append(
                             self._report_row(
                                 platform=metadata.platform,
@@ -167,6 +169,8 @@ class SyncEngine:
                         break
                     except Exception as exc:
                         last_error = str(exc)
+                        if getattr(self, "activity_callback", None):
+                            self.activity_callback(f"下载失败 {metadata.video_id}（第 {attempt_count} 次）: {exc}")
                         if attempt >= retry_count:
                             raise
                 else:

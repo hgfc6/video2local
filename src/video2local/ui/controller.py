@@ -21,6 +21,7 @@ class MainController:
     results_revision: int = 0
     output_dir_text: str = ""
     sync_limit_text: str = ""
+    sync_start_text: str = "1"
     retry_count_text: str = "1"
     collision_policy: str = "skip"
     flat_output_enabled: bool = False
@@ -173,6 +174,21 @@ class MainController:
             self.sync_limit_text = text
         if hasattr(self.engine, "set_sync_limit"):
             self.engine.set_sync_limit(limit)
+
+    def set_sync_range(self, raw_start: str, raw_end: str) -> None:
+        try:
+            start = int(raw_start.strip() or "1")
+            end = int(raw_end.strip()) if raw_end.strip() else None
+        except ValueError as exc:
+            raise ValueError("作品范围必须填写正整数") from exc
+        if start < 1 or (end is not None and end < start):
+            raise ValueError("起始序号必须大于 0，结束序号不能小于起始序号")
+        if hasattr(self.engine, "set_sync_range"):
+            self.engine.set_sync_range(start, end)
+        elif hasattr(self.engine, "set_sync_limit"):
+            self.engine.set_sync_limit(end)
+        self.sync_start_text = str(start)
+        self.sync_limit_text = str(end) if end is not None else ""
 
     def set_retry_count(self, raw_value: str) -> None:
         text = raw_value.strip()

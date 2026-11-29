@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPushButton,
+    QPlainTextEdit,
     QHeaderView,
     QScrollArea,
     QSizePolicy,
@@ -33,7 +34,7 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self._rendered_results_revision = -1
         self.setWindowTitle("Video2Local")
-        self.resize(1280, 760)
+        self.resize(1440, 800)
         self.setStyleSheet(
             """
             QMainWindow { background: #f7f5ef; }
@@ -174,7 +175,9 @@ class MainWindow(QMainWindow):
         self.flat_output_checkbox = QCheckBox("直接下载到所选目录，不再分平台/作者子目录")
         self.flat_output_checkbox.setChecked(self.controller.flat_output_enabled)
         self.limit_input = QLineEdit(self.controller.sync_limit_text)
-        self.limit_input.setPlaceholderText("全部")
+        self.limit_input.setPlaceholderText("留空至末尾")
+        self.start_input = QLineEdit(self.controller.sync_start_text)
+        self.start_input.setPlaceholderText("1")
         self.retry_input = QLineEdit(self.controller.retry_count_text)
         self.retry_input.setPlaceholderText("1")
         self.collision_combo = QComboBox()
@@ -273,8 +276,14 @@ class MainWindow(QMainWindow):
         settings_layout.setContentsMargins(12, 14, 12, 12)
         settings_layout.setHorizontalSpacing(8)
         settings_layout.setVerticalSpacing(8)
-        settings_layout.addWidget(QLabel("前 N 个视频"), 0, 0)
-        settings_layout.addWidget(self.limit_input, 0, 1)
+        settings_layout.addWidget(QLabel("作品范围"), 0, 0)
+        range_row = QHBoxLayout()
+        range_row.addWidget(QLabel("第"))
+        range_row.addWidget(self.start_input)
+        range_row.addWidget(QLabel("个 至 第"))
+        range_row.addWidget(self.limit_input)
+        range_row.addWidget(QLabel("个"))
+        settings_layout.addLayout(range_row, 0, 1)
         settings_layout.addWidget(QLabel("失败重试"), 1, 0)
         settings_layout.addWidget(self.retry_input, 1, 1)
         settings_layout.addWidget(QLabel("同名文件"), 2, 0)
@@ -341,8 +350,8 @@ class MainWindow(QMainWindow):
         self.results_group.setLayout(results_layout)
 
         sidebar = QWidget()
-        sidebar.setMinimumWidth(300)
-        sidebar.setMaximumWidth(380)
+        sidebar.setMinimumWidth(360)
+        sidebar.setMaximumWidth(460)
         sidebar_layout = QVBoxLayout()
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(10)
@@ -357,6 +366,12 @@ class MainWindow(QMainWindow):
         results_panel_layout.setContentsMargins(0, 0, 0, 0)
         results_panel_layout.setSpacing(10)
         results_panel_layout.addWidget(self.results_group, 1)
+        self.activity_log_view = QPlainTextEdit()
+        self.activity_log_view.setReadOnly(True)
+        self.activity_log_view.setPlaceholderText("解析和下载过程将在这里显示")
+        self.activity_log_view.setMaximumHeight(150)
+        results_panel_layout.addWidget(QLabel("处理日志"))
+        results_panel_layout.addWidget(self.activity_log_view)
         results_panel.setLayout(results_panel_layout)
 
         workbench = QSplitter(Qt.Horizontal)
@@ -380,16 +395,17 @@ class MainWindow(QMainWindow):
 
         status_bar = QFrame()
         status_bar.setObjectName("statusBar")
-        status_layout = QHBoxLayout()
+        status_layout = QGridLayout()
         status_layout.setContentsMargins(10, 8, 10, 8)
         status_layout.setSpacing(8)
-        status_layout.addWidget(self.status_label)
-        status_layout.addWidget(self.source_label)
-        status_layout.addWidget(self.detail_label, 1)
-        status_layout.addWidget(self.summary_label, 2)
-        status_layout.addWidget(self.open_downloads_button)
-        status_layout.addWidget(self.summary_button)
-        status_layout.addWidget(self.diagnostics_button)
+        status_layout.addWidget(self.status_label, 0, 0)
+        status_layout.addWidget(self.source_label, 0, 1)
+        status_layout.addWidget(self.detail_label, 0, 2, 1, 2)
+        status_layout.addWidget(self.summary_label, 1, 0, 1, 2)
+        status_layout.addWidget(self.open_downloads_button, 1, 2)
+        status_layout.addWidget(self.summary_button, 1, 3)
+        status_layout.addWidget(self.diagnostics_button, 1, 4)
+        status_layout.setColumnStretch(2, 1)
         status_bar.setLayout(status_layout)
 
         layout = QVBoxLayout()
@@ -511,7 +527,7 @@ class MainWindow(QMainWindow):
             if require_output_dir or output_dir:
                 self.controller.set_output_dir(output_dir)
             self.controller.set_flat_output(self.flat_output_checkbox.isChecked())
-            self.controller.set_sync_limit(self.limit_input.text())
+            self.controller.set_sync_range(self.start_input.text(), self.limit_input.text())
             self.controller.set_retry_count(self.retry_input.text())
             self.controller.set_collision_policy(str(self.collision_combo.currentData()))
             if self.controller.platform_mode == "douyin":
@@ -532,6 +548,10 @@ class MainWindow(QMainWindow):
 
     def refresh_labels(self) -> None:
         self.controller.poll_runtime_state()
+        log_text = "\n".join(list(getattr(self.controller.engine, "activity_log", ())))
+        if self.activity_log_view.toPlainText() != log_text:
+            self.activity_log_view.setPlainText(log_text)
+            self.activity_log_view.verticalScrollBar().setValue(self.activity_log_view.verticalScrollBar().maximum())
         self.status_label.setText(self.controller.status_text)
         self.source_label.setText(self.controller.source_text)
         self.detail_label.setText(self.controller.detail_text)

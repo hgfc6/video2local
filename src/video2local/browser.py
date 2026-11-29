@@ -248,6 +248,33 @@ class ChromeRemoteSession:
                 page = self._find_douyin_page(browser)
                 if page is None:
                     raise RuntimeError("请在专用 Chrome 中保持抖音收藏页或博主作品页打开")
+                if "/note/" in video_page_url:
+                    # The already-rendered collection card contains the same
+                    # image and Live data used by Douyin's own viewer.
+                    card = await page.evaluate("""(id) => {
+                        const link = [...document.querySelectorAll('a[href]')].find(a =>
+                            new RegExp('/note/' + id + '(?:[?#/]|$)').test(a.getAttribute('href') || ''));
+                        if (!link) return null;
+                        const key = Object.keys(link).find(k => k.startsWith('__reactFiber$'));
+                        let fiber = key && link[key];
+                        for (let n = 0; fiber && n < 20; n++, fiber = fiber.return) {
+                            const info = fiber.memoizedProps?.awemeInfo || fiber.memoizedProps?.info || fiber.memoizedProps?.itemInfo;
+                            if (String(info?.awemeId) !== id || !Array.isArray(info.images) || !info.images.length) continue;
+                            return {
+                                aweme_detail: {
+                                    aweme_id: id, desc: info.desc || '',
+                                    author: {nickname: info.authorInfo?.nickname || '', unique_id: info.authorInfo?.uniqueId || '', short_id: info.authorInfo?.shortId || ''},
+                                    images: info.images.map(image => ({
+                                        url_list: image.urlList || [],
+                                        video: image.video ? {play_addr: {url_list: (image.video.playAddr || []).map(x => typeof x === 'string' ? x : x?.src).filter(Boolean)}} : null,
+                                    })),
+                                }
+                            };
+                        }
+                        return null;
+                    }""", aweme_id)
+                    if card and card.get("aweme_detail", {}).get("images"):
+                        return card
                 payload = await page.evaluate(
                     """async (id) => {
                         const response = await fetch(

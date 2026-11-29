@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from dataclasses import replace
+from collections import deque
 from datetime import datetime
 from html import unescape
 import os
@@ -35,9 +36,11 @@ class AppRuntime:
         self.share_resolver = self._build_share_resolver_chain()
         self.last_progress: SyncProgress | None = None
         self.last_activity: RuntimeActivity | None = None
+        self.activity_log = deque(maxlen=300)
         self.output_root = self.settings.paths.downloads_dir
         self.output_root_selected = False
         self.sync_limit: int | None = None
+        self.sync_start = 1
         self.active_platform: str | None = None
         self.retry_count: int = 1
         self.flat_output = False
@@ -53,6 +56,7 @@ class AppRuntime:
             downloader=self.downloader,
             archive_manager=self.archive_manager,
         )
+        self.sync_engine.activity_callback = self._log_activity
 
     def ensure_directories(self) -> None:
         self.settings.paths.data_dir.mkdir(parents=True, exist_ok=True)
@@ -75,6 +79,12 @@ class AppRuntime:
 
     def set_sync_limit(self, limit: int | None) -> None:
         self.sync_limit = None if limit is None or limit <= 0 else limit
+
+    def set_sync_range(self, start: int, end: int | None) -> None:
+        if start < 1 or (end is not None and end < start):
+            raise ValueError("起始序号必须大于 0，结束序号不能小于起始序号")
+        self.sync_start = start
+        self.sync_limit = end
 
     def set_retry_count(self, retry_count: int | None) -> None:
         if retry_count is None or retry_count < 0:
@@ -257,6 +267,10 @@ class AppRuntime:
 
     def clear_activity(self) -> None:
         self.last_activity = None
+        self.activity_log.clear()
+
+    def _log_activity(self, message: str) -> None:
+        self.activity_log.append(f"{datetime.now():%H:%M:%S} {message}")
 
     def _resolve_kukutool_preview_candidates(self, candidate_urls: list[str]) -> dict[str, object]:
         if not self._is_kukutool_enabled():
@@ -530,6 +544,8 @@ class AppRuntime:
         current_title: str | None = None,
         current_author_name: str = "",
     ) -> None:
+        detail = f"{stage} {current_url}".strip()
+        self._log_activity(detail)
         self.last_activity = RuntimeActivity(
             operation=operation,
             stage=stage,
@@ -565,6 +581,7 @@ class AppRuntime:
                     cookies_path=cookies_path,
                 )
             except Exception as exc:
+                self._log_activity(f"解析失败 {url}: {exc}")
                 yielded += 1
                 yield self._build_skipped_item(source, url, exc, stage="sync_metadata")
                 continue
@@ -636,8 +653,7 @@ class AppRuntime:
                     continue
                 seen_urls.add(url)
                 candidate_urls.append(url)
-        if self.sync_limit is not None:
-            candidate_urls = candidate_urls[: self.sync_limit]
+        candidate_urls = candidate_urls[self.sync_start - 1 : self.sync_limit]
         return candidate_urls
 
     @staticmethod
@@ -786,10 +802,7 @@ class AppRuntime:
         canonical_url, metadata, provider_summary, merged_variants = self._resolve_douyin_variants(
             page_url=page_url,
             source_type=source_type,
-            native_detail_loader=lambda: (
-                page_url,
-                self.browser_session.fetch_douyin_aweme_detail(page_url),
-            ),
+            native_detail_loader=lambda: self._load_batch_douyin_detail(page_url),
             fallback_metadata_loader=lambda: self.downloader.probe_metadata(
                 url=page_url,
                 platform="douyin",
@@ -814,6 +827,19 @@ class AppRuntime:
         resolution = self._resolve_provider("native", share_url, attempts=1)
         return resolution.canonical_url, resolution.payload
 
+    def _load_batch_douyin_detail(self, page_url: str) -> tuple[str, dict]:
+        try:
+            return page_url, self.browser_session.fetch_douyin_aweme_detail(page_url)
+        except Exception as original_error:
+            if "/note/" not in page_url:
+                raise
+            try:
+                return self._load_native_douyin_share_detail(page_url)
+            except Exception as fallback_error:
+                raise RuntimeError(
+                    f"抖音页面详情获取失败: {original_error}; 原生备用解析失败: {fallback_error}"
+                ) from fallback_error
+
     def _resolve_douyin_variants(
         self,
         *,
@@ -834,7 +860,7 @@ class AppRuntime:
         native_detail_payload: dict | None = None
         native_is_image_post = False
 
-        if self._requires_native_douyin_detail():
+        if self._requires_native_douyin_detail() or "/note/" in page_url:
             try:
                 if native_detail_loader is None:
                     raise RuntimeError("抖音原生详情加载器不可用")

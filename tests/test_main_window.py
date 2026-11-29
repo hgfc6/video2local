@@ -41,7 +41,8 @@ def test_main_window_builds_buttons_and_status_label() -> None:
     assert window.output_dir_input.text() == ""
     assert window.output_dir_input.placeholderText() == "请选择下载输出目录"
     assert window.output_dir_button.text() == "选择目录"
-    assert window.limit_input.placeholderText() == "全部"
+    assert window.limit_input.placeholderText() == "留空至末尾"
+    assert window.start_input.text() == "1"
     assert not hasattr(window, "quality_strategy_input")
     assert window.native_resolver_checkbox.isChecked() is True
     assert window.kukutool_resolver_checkbox.isChecked() is True

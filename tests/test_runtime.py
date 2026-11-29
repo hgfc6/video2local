@@ -24,6 +24,16 @@ def kukutool_resolver_for(runtime: AppRuntime) -> KukutoolResolver:
     return next(item for item in runtime.share_resolver.resolvers if isinstance(item, KukutoolResolver))
 
 
+def test_candidate_range_is_one_based_and_inclusive(tmp_path: Path) -> None:
+    runtime = AppRuntime(settings=AppSettings.default_for_root(tmp_path))
+    runtime.set_sync_range(2, 3)
+    source = type("Source", (), {"platform": "douyin", "page_url": "https://www.douyin.com/user/self"})()
+    html = ''.join(f'<a href="/video/{item}">item</a>' for item in (101, 102, 103, 104))
+    with patch("video2local.app_runtime.ChromeRemoteSession.fetch_active_page_html_snapshots", return_value=[html]):
+        urls = runtime._collect_candidate_urls(source)
+    assert urls == ["https://www.douyin.com/video/102", "https://www.douyin.com/video/103"]
+
+
 def test_launch_chrome_creates_directories_and_starts_process(tmp_path: Path) -> None:
     settings = AppSettings.default_for_root(tmp_path)
     runtime = AppRuntime(settings=settings)

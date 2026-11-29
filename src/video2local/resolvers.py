@@ -29,6 +29,8 @@ class NativeDouyinResolver:
         for _ in range(self.signed_attempts):
             try:
                 canonical_url, payload = self.signed_session.fetch_share_aweme_detail(share_url)
+                if not isinstance(payload, dict) or not isinstance(payload.get("aweme_detail"), dict):
+                    raise RuntimeError("抖音备用解析未返回作品详情")
                 return SharePayloadResolution(
                     provider_id=self.provider_id,
                     source_url=share_url,
@@ -39,15 +41,19 @@ class NativeDouyinResolver:
                 signed_error = exc
         try:
             canonical_url, payload = self.public_session.fetch_share_aweme_detail(share_url)
+            if not isinstance(payload, dict) or not isinstance(payload.get("aweme_detail"), dict):
+                raise RuntimeError("抖音公开解析未返回作品详情")
             return SharePayloadResolution(
                 provider_id=self.provider_id,
                 source_url=share_url,
                 canonical_url=canonical_url,
                 payload=payload,
             )
-        except Exception:
+        except Exception as public_error:
             if signed_error is not None:
-                raise signed_error
+                raise RuntimeError(
+                    f"抖音备用解析失败: {signed_error}; 公开解析失败: {public_error}"
+                ) from public_error
             raise
 
 
