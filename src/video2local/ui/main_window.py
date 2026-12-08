@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         share_layout = QVBoxLayout()
         share_layout.setContentsMargins(12, 14, 12, 12)
         share_layout.setSpacing(8)
-        self.share_hint = QLabel("粘贴抖音分享文案或短链，查看各来源的清晰度后下载所选版本。")
+        self.share_hint = QLabel("粘贴抖音分享文案或短链，图文使用原生解析，视频使用 CDN 解析。")
         self.share_hint.setObjectName("sectionHint")
         share_layout.addWidget(self.share_hint)
         share_layout.addWidget(self.share_input)
@@ -433,12 +433,12 @@ class MainWindow(QMainWindow):
         is_bilibili = platform == "bilibili"
         self.douyin_platform_button.setChecked(is_douyin)
         self.bilibili_platform_button.setChecked(is_bilibili)
-        self.resolver_label.setVisible(is_douyin)
-        self.resolver_widget.setVisible(is_douyin)
+        self.resolver_label.setVisible(False)
+        self.resolver_widget.setVisible(False)
         self.bilibili_resolver_hint.setVisible(is_bilibili)
         if is_douyin:
             self.sync_hint.setText("打开抖音收藏页或作者作品页。先检查当前页面，再下载首个样本确认链路。")
-            self.share_hint.setText("粘贴抖音分享文案或短链，查看各来源的清晰度后下载所选版本。")
+            self.share_hint.setText("粘贴抖音分享文案或短链，图文使用原生解析，视频使用 CDN 解析。")
             self.share_input.setPlaceholderText("粘贴抖音分享文案、短链或视频链接")
             self.bilibili_resolver_hint.setText("Bilibili 固定使用原生解析和登录 cookies")
         elif is_bilibili:
@@ -530,15 +530,6 @@ class MainWindow(QMainWindow):
             self.controller.set_sync_range(self.start_input.text(), self.limit_input.text())
             self.controller.set_retry_count(self.retry_input.text())
             self.controller.set_collision_policy(str(self.collision_combo.currentData()))
-            if self.controller.platform_mode == "douyin":
-                resolver_sources: list[str] = []
-                if self.native_resolver_checkbox.isChecked():
-                    resolver_sources.append("native")
-                if self.kukutool_resolver_checkbox.isChecked():
-                    resolver_sources.append("kukutool")
-                if self.cdn_resolver_checkbox.isChecked():
-                    resolver_sources.append("cdn")
-                self.controller.set_resolver_sources(tuple(resolver_sources))
         except ValueError as exc:
             self.controller.status_text = f"错误: {exc}"
             self.controller.detail_text = "请修正下载设置后重试"

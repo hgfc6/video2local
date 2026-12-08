@@ -32,7 +32,7 @@ class AppRuntime:
         self.browser_session = ChromeRemoteSession()
         self.signed_session = DouyinSignedSession()
         self.public_session = DouyinPublicSession()
-        self.resolver_sources = tuple(self.settings.share_resolvers.enabled_sources)
+        self.resolver_sources = ("native", "cdn")
         self.share_resolver = self._build_share_resolver_chain()
         self.last_progress: SyncProgress | None = None
         self.last_activity: RuntimeActivity | None = None
@@ -93,10 +93,7 @@ class AppRuntime:
         self.retry_count = retry_count
 
     def set_resolver_sources(self, sources: tuple[str, ...]) -> None:
-        normalized = tuple(dict.fromkeys(item for item in sources if item))
-        if not normalized:
-            raise ValueError("至少保留一个解析来源")
-        self.resolver_sources = normalized
+        self.resolver_sources = ("native", "cdn")
         self.share_resolver = self._build_share_resolver_chain()
 
     def set_active_platform(self, platform: str) -> None:
@@ -111,7 +108,6 @@ class AppRuntime:
             launch_spec.to_argv(
                 (
                     "https://www.douyin.com/user/self?from_tab_name=main&showSubTab=video&showTab=favorite_collection",
-                    self.settings.share_resolvers.kukutool_base_url,
                 )
             )
         )
@@ -871,10 +867,10 @@ class AppRuntime:
                     page_url=canonical_url,
                 )
                 native_variants = self.adapter.parse_share_variants(native_detail_payload)
-                native_is_image_post = self._contains_image_variants(native_variants)
-                if "native" in self.resolver_sources or native_is_image_post:
+                native_is_image_post = "/note/" in canonical_url or "/note/" in page_url or self._contains_image_variants(native_variants)
+                if native_is_image_post:
                     merged_variants.extend(self._tag_variants(native_variants, "native"))
-                    provider_labels.append("native" if "native" in self.resolver_sources else "native(图集回退)")
+                    provider_labels.append("native")
             except Exception as exc:
                 resolver_errors.append(exc)
                 if "native" in self.resolver_sources:
@@ -927,7 +923,7 @@ class AppRuntime:
         if metadata is None:
             self._raise_douyin_resolution_error(resolver_errors)
         merged_variants = self._merge_sync_variants(merged_variants)
-        if not merged_variants and not allow_metadata_without_variants:
+        if not merged_variants:
             self._raise_douyin_resolution_error(resolver_errors, fallback="未解析到可下载版本")
         if merged_variants:
             merged_variants = self._merge_sync_variants(self._probe_missing_variant_sizes(merged_variants))
@@ -978,7 +974,7 @@ class AppRuntime:
         raise last_error
 
     def _is_kukutool_enabled(self) -> bool:
-        return "kukutool" in self.resolver_sources and self.settings.share_resolvers.enable_kukutool_fallback
+        return False
 
     def _requires_native_douyin_detail(self) -> bool:
         return "native" in self.resolver_sources or "cdn" in self.resolver_sources
