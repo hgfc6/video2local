@@ -187,7 +187,7 @@ class MainWindow(QMainWindow):
         self.collision_combo.setCurrentIndex(max(0, self.collision_combo.findData(self.controller.collision_policy)))
         self.native_resolver_checkbox = QCheckBox("原生解析")
         self.native_resolver_checkbox.setChecked("native" in self.controller.resolver_sources)
-        self.kukutool_resolver_checkbox = QCheckBox("Kukutool")
+        self.kukutool_resolver_checkbox = QCheckBox("启用 Kukutool 备用解析")
         self.kukutool_resolver_checkbox.setChecked("kukutool" in self.controller.resolver_sources)
         self.cdn_resolver_checkbox = QCheckBox("CDN 解析（原始高码率）")
         self.cdn_resolver_checkbox.setChecked("cdn" in self.controller.resolver_sources)
@@ -292,9 +292,7 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(self.resolver_label, 3, 0, 1, 2)
         resolver_row = QHBoxLayout()
         resolver_row.setSpacing(12)
-        resolver_row.addWidget(self.native_resolver_checkbox)
         resolver_row.addWidget(self.kukutool_resolver_checkbox)
-        resolver_row.addWidget(self.cdn_resolver_checkbox)
         resolver_row.addStretch(1)
         self.resolver_widget = QWidget()
         self.resolver_widget.setLayout(resolver_row)
@@ -433,8 +431,8 @@ class MainWindow(QMainWindow):
         is_bilibili = platform == "bilibili"
         self.douyin_platform_button.setChecked(is_douyin)
         self.bilibili_platform_button.setChecked(is_bilibili)
-        self.resolver_label.setVisible(False)
-        self.resolver_widget.setVisible(False)
+        self.resolver_label.setVisible(is_douyin)
+        self.resolver_widget.setVisible(is_douyin)
         self.bilibili_resolver_hint.setVisible(is_bilibili)
         if is_douyin:
             self.sync_hint.setText("打开抖音收藏页或作者作品页。先检查当前页面，再下载首个样本确认链路。")
@@ -530,6 +528,9 @@ class MainWindow(QMainWindow):
             self.controller.set_sync_range(self.start_input.text(), self.limit_input.text())
             self.controller.set_retry_count(self.retry_input.text())
             self.controller.set_collision_policy(str(self.collision_combo.currentData()))
+            if self.controller.platform_mode == "douyin":
+                sources = ("native", "cdn", "kukutool") if self.kukutool_resolver_checkbox.isChecked() else ("native", "cdn")
+                self.controller.set_resolver_sources(sources)
         except ValueError as exc:
             self.controller.status_text = f"错误: {exc}"
             self.controller.detail_text = "请修正下载设置后重试"

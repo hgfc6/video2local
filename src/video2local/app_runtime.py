@@ -93,7 +93,7 @@ class AppRuntime:
         self.retry_count = retry_count
 
     def set_resolver_sources(self, sources: tuple[str, ...]) -> None:
-        self.resolver_sources = ("native", "cdn")
+        self.resolver_sources = ("native", "cdn", "kukutool") if "kukutool" in sources else ("native", "cdn")
         self.share_resolver = self._build_share_resolver_chain()
 
     def set_active_platform(self, platform: str) -> None:
@@ -896,7 +896,7 @@ class AppRuntime:
                 resolver_errors.append(exc)
                 provider_labels.append("cdn(失败)")
 
-        if self._is_kukutool_enabled() and not native_is_image_post:
+        if self._is_kukutool_enabled() and native_detail_payload is not None and not native_is_image_post:
             try:
                 if isinstance(kukutool_resolution, Exception):
                     raise kukutool_resolution
@@ -974,7 +974,7 @@ class AppRuntime:
         raise last_error
 
     def _is_kukutool_enabled(self) -> bool:
-        return False
+        return "kukutool" in self.resolver_sources
 
     def _requires_native_douyin_detail(self) -> bool:
         return "native" in self.resolver_sources or "cdn" in self.resolver_sources
@@ -1026,7 +1026,7 @@ class AppRuntime:
 
     def _build_share_resolver_chain(self) -> ResolverChain:
         resolvers: list[object] = []
-        if "kukutool" in self.resolver_sources and self.settings.share_resolvers.enable_kukutool_fallback:
+        if "kukutool" in self.resolver_sources:
             resolvers.append(
                 KukutoolResolver(
                     settings=self.settings,
