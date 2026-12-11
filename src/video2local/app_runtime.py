@@ -93,7 +93,10 @@ class AppRuntime:
         self.retry_count = retry_count
 
     def set_resolver_sources(self, sources: tuple[str, ...]) -> None:
-        self.resolver_sources = ("native", "cdn", "kukutool") if "kukutool" in sources else ("native", "cdn")
+        normalized = tuple(dict.fromkeys(sources))
+        if not normalized or any(source not in {"native", "cdn", "kukutool"} for source in normalized):
+            raise ValueError("请至少选择一个有效的抖音解析来源")
+        self.resolver_sources = normalized
         self.share_resolver = self._build_share_resolver_chain()
 
     def set_active_platform(self, platform: str) -> None:
@@ -108,6 +111,7 @@ class AppRuntime:
             launch_spec.to_argv(
                 (
                     "https://www.douyin.com/user/self?from_tab_name=main&showSubTab=video&showTab=favorite_collection",
+                    self.settings.share_resolvers.kukutool_base_url,
                 )
             )
         )
@@ -216,11 +220,7 @@ class AppRuntime:
             stage="已发现作品，准备解析清晰度",
             total_count=len(candidate_urls),
         )
-        kukutool_resolutions = (
-            self._resolve_kukutool_preview_candidates(candidate_urls)
-            if source.platform == "douyin"
-            else {}
-        )
+        kukutool_resolutions = {}
         items: list[SyncPreviewItem] = []
         skipped_items: list[SkippedSyncItem] = []
         seen_video_keys: set[tuple[str, str]] = set()
@@ -240,6 +240,7 @@ class AppRuntime:
                     kukutool_resolution=kukutool_resolutions.get(url),
                 )
             except Exception as exc:
+                self._log_activity(f"预览跳过 {url}: {exc}")
                 skipped_items.append(self._build_skipped_item(source, url, exc, stage="preview_metadata"))
                 continue
             video_key = (preview_item.metadata.platform, preview_item.metadata.video_id)
@@ -508,19 +509,24 @@ class AppRuntime:
         existing_paths = self.archive_manager.find_existing_paths(target_dir, stem)
         if existing_paths and self.collision_policy == "skip":
             existing_path = existing_paths[0]
+            self._log_activity(f"作品 {metadata.video_id} 已存在，跳过下载: {existing_path}，现有大小 {existing_path.stat().st_size} 字节")
             return existing_path.suffix.lstrip("."), str(existing_path)
         if existing_paths and self.collision_policy == "overwrite":
             for existing_path in existing_paths:
                 existing_path.unlink()
         if existing_paths and self.collision_policy == "timestamp":
             stem = self.archive_manager.timestamped_filename_stem(stem)
-        return self.downloader.download(
+        result = self.downloader.download(
             metadata,
             target_dir,
             cookies_file=cookies_file,
             filename_stem=stem,
             format_selector=format_selector,
         )
+        output_path = Path(result[1])
+        size = f"{output_path.stat().st_size} 字节" if output_path.is_file() else "未知"
+        self._log_activity(f"作品 {metadata.video_id} 下载完成: 来源 {metadata.selected_provider_id or '未知'}，实际大小 {size}，文件 {output_path}")
+        return result
 
     def _export_bilibili_cookies(self) -> Path | None:
         """Backward-compatible name retained for callers outside the runtime."""
@@ -589,7 +595,7 @@ class AppRuntime:
                 variants = [None]
             image_ordinal = 0
             for variant in variants:
-                metadata = preview_item.metadata
+                metadata = replace(preview_item.metadata, candidate_summary=preview_item.metadata.candidate_summary or getattr(preview_item, "variant_summary", ""))
                 if variant is not None:
                     media_key = (metadata.platform, metadata.video_id, variant.download_url)
                     if media_key in seen_media_keys:
@@ -856,7 +862,7 @@ class AppRuntime:
         native_detail_payload: dict | None = None
         native_is_image_post = False
 
-        if self._requires_native_douyin_detail() or "/note/" in page_url:
+        if self._requires_native_douyin_detail():
             try:
                 if native_detail_loader is None:
                     raise RuntimeError("抖音原生详情加载器不可用")
@@ -869,10 +875,18 @@ class AppRuntime:
                 native_variants = self.adapter.parse_share_variants(native_detail_payload)
                 native_is_image_post = "/note/" in canonical_url or "/note/" in page_url or self._contains_image_variants(native_variants)
                 if native_is_image_post:
+                    if "native" not in self.resolver_sources:
+                        raise ValueError("图文作品需要启用抖音原生解析，已跳过")
+                    merged_variants.extend(self._tag_variants(native_variants, "native"))
+                    provider_labels.append("native")
+                elif "native" in self.resolver_sources:
                     merged_variants.extend(self._tag_variants(native_variants, "native"))
                     provider_labels.append("native")
             except Exception as exc:
+                if native_is_image_post and "native" not in self.resolver_sources:
+                    raise
                 resolver_errors.append(exc)
+                self._log_activity(f"作品 {page_url} 原生详情解析失败: {exc}")
                 if "native" in self.resolver_sources:
                     provider_labels.append("native(失败)")
                 if metadata is None and fallback_metadata_loader is not None:
@@ -895,6 +909,7 @@ class AppRuntime:
             except Exception as exc:
                 resolver_errors.append(exc)
                 provider_labels.append("cdn(失败)")
+                self._log_activity(f"作品 {metadata.video_id if metadata else page_url} CDN 解析失败: {exc}")
 
         if self._is_kukutool_enabled() and native_detail_payload is not None and not native_is_image_post:
             try:
@@ -915,18 +930,24 @@ class AppRuntime:
                     self.adapter._build_kukutool_variants(kukutool_video),
                     kukutool_variant_limit,
                 )
+                if not kukutool_variants:
+                    raise RuntimeError("Kukutool 未返回可下载的视频版本")
                 merged_variants.extend(self._tag_variants(kukutool_variants, resolution.provider_id))
                 provider_labels.append(resolution.provider_id)
             except Exception as exc:
                 resolver_errors.append(exc)
                 provider_labels.append("kukutool(失败)")
+                self._log_activity(f"作品 {metadata.video_id if metadata else page_url} Kukutool 解析失败: {exc}")
         if metadata is None:
             self._raise_douyin_resolution_error(resolver_errors)
-        merged_variants = self._merge_sync_variants(merged_variants)
         if not merged_variants:
             self._raise_douyin_resolution_error(resolver_errors, fallback="未解析到可下载版本")
         if merged_variants:
-            merged_variants = self._merge_sync_variants(self._probe_missing_variant_sizes(merged_variants))
+            merged_variants = self._probe_missing_variant_sizes(merged_variants)
+            candidate_summary = self._build_variant_summary(merged_variants)
+            self._log_activity(f"作品 {metadata.video_id} 解析结果: {candidate_summary}")
+            metadata = replace(metadata, candidate_summary=candidate_summary)
+            merged_variants = self._merge_sync_variants(merged_variants)
             merged_variants = self._mark_recommended_variant(merged_variants)
         provider_summary = " + ".join(provider_labels) if provider_labels else "native"
         self.last_resolution_diagnostics = {
@@ -977,7 +998,7 @@ class AppRuntime:
         return "kukutool" in self.resolver_sources
 
     def _requires_native_douyin_detail(self) -> bool:
-        return "native" in self.resolver_sources or "cdn" in self.resolver_sources
+        return True
 
     def _cdn_resolver(self) -> CdnDouyinResolver:
         resolver = next(
@@ -1107,7 +1128,7 @@ class AppRuntime:
                 continue
             key = (variant.provider_id or "native", variant.quality_label)
             existing = deduped.get(key)
-            if existing is None or self.adapter._variant_priority(variant) > self.adapter._variant_priority(existing):
+            if existing is None or self.adapter._size_priority(variant) > self.adapter._size_priority(existing):
                 deduped[key] = variant
         merged = list(deduped.values())
         merged.sort(
@@ -1150,5 +1171,7 @@ class AppRuntime:
             details = variant.quality_label
             if variant.file_size is not None:
                 details += f"({variant.file_size / 1024 / 1024:.2f} MB)"
+            else:
+                details += "(大小未知)"
             parts.append(f"{details}[{variant.provider_id}]")
         return ", ".join(parts)

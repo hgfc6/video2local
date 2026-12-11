@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import hashlib
+import ipaddress
 from typing import Callable
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from video2local.browser import DouyinPublicSession, DouyinSignedSession, KukutoolSession
@@ -92,11 +94,27 @@ class CdnDouyinResolver:
             with urlopen(request, timeout=30) as response:
                 file_size = self._parse_file_size(response.headers.get("Content-Length"))
                 download_url = response.geturl()
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                status = getattr(response, "status", 200)
         except Exception as exc:
             raise RuntimeError(f"CDN 原始高码率探测失败: {exc}") from exc
 
-        if not download_url or "douyinvod.com" not in download_url:
-            raise RuntimeError("CDN 原始高码率探测未返回 douyinvod.com 下载地址")
+        parsed_url = urlparse(download_url or "")
+        host = (parsed_url.hostname or "").lower()
+        if parsed_url.scheme != "https" or not host or parsed_url.username or parsed_url.password:
+            raise RuntimeError("CDN 探测未返回有效的 HTTPS 地址")
+        if host == "localhost" or host.endswith(".localhost"):
+            raise RuntimeError("CDN 探测返回本机地址")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise RuntimeError("CDN 探测返回非公网 IP 地址")
+        if status != 200:
+            raise RuntimeError(f"CDN 探测返回异常状态: {status}")
+        if content_type and not content_type.startswith("video/") and content_type != "application/octet-stream":
+            raise RuntimeError(f"CDN 探测返回非视频内容: {content_type}")
         if file_size is None:
             raise RuntimeError("CDN 原始高码率探测未返回文件大小")
         return [

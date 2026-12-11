@@ -45,7 +45,7 @@ def test_main_window_builds_buttons_and_status_label() -> None:
     assert window.start_input.text() == "1"
     assert not hasattr(window, "quality_strategy_input")
     assert window.native_resolver_checkbox.isChecked() is True
-    assert window.kukutool_resolver_checkbox.isChecked() is True
+    assert window.kukutool_resolver_checkbox.isChecked() is False
     assert window.cdn_resolver_checkbox.isChecked() is True
     assert window.share_input.placeholderText() == "粘贴抖音分享文案、短链或视频链接"
     assert window.parse_share_button.text() == "解析分享链接"
@@ -101,6 +101,37 @@ def test_main_window_keeps_sync_preview_table_scrollable() -> None:
     assert window.results_table.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOn
     assert window.results_table.minimumHeight() >= 220
     assert window.results_table.wordWrap() is False
+
+    window.close()
+    app.quit()
+
+
+def test_results_can_be_copied_after_refresh_and_show_full_tooltip() -> None:
+    app = QApplication.instance() or QApplication([])
+    controller = MainController(engine=FakeEngine())
+    window = MainWindow(controller)
+    metadata = type("Metadata", (), {"author_name": "作者", "title": "很长的作品标题 <完整内容>", "video_id": "123"})()
+    controller.sync_preview_items = [type("Preview", (), {
+        "metadata": metadata,
+        "provider_summary": "native + cdn",
+        "variant_summary": "原始高码率(12 MB)",
+        "selected_quality_label": "原始高码率",
+    })()]
+    controller.results_revision += 1
+    window.refresh_results_table()
+    window.results_table.setCurrentCell(0, 1)
+    window.results_table.setColumnWidth(1, 110)
+    window.refresh_results_table()
+    window._copy_selected_results()
+
+    assert QApplication.clipboard().text() == metadata.title
+    assert "&lt;完整内容&gt;" in window.results_table.item(0, 1).toolTip()
+    assert window.results_table.columnWidth(1) == 110
+    assert window.activity_log_view.minimumHeight() >= 120
+    resolver_layout = window.resolver_widget.layout()
+    assert resolver_layout.getItemPosition(resolver_layout.indexOf(window.native_resolver_checkbox))[:2] == (0, 0)
+    assert resolver_layout.getItemPosition(resolver_layout.indexOf(window.cdn_resolver_checkbox))[:2] == (1, 0)
+    assert resolver_layout.getItemPosition(resolver_layout.indexOf(window.kukutool_resolver_checkbox))[:2] == (2, 0)
 
     window.close()
     app.quit()

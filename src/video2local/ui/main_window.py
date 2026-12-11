@@ -1,4 +1,7 @@
+from html import escape
+
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -11,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QPushButton,
     QPlainTextEdit,
     QHeaderView,
@@ -229,7 +233,7 @@ class MainWindow(QMainWindow):
         self.preview_button.setObjectName("secondaryButton")
         self.preview_button.clicked.connect(self.handle_preview_sync)
         self.results_table = QTableWidget(0, 6)
-        self.results_table.setMinimumHeight(320)
+        self.results_table.setMinimumHeight(220)
         self.results_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.results_table.setWordWrap(False)
         self.results_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustIgnored)
@@ -237,9 +241,14 @@ class MainWindow(QMainWindow):
         self.results_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.results_table.horizontalHeader().setStretchLastSection(False)
         self.results_table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-        self.results_table.horizontalHeader().setMinimumSectionSize(120)
+        self.results_table.horizontalHeader().setMinimumSectionSize(48)
         self.results_table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
         self.results_table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
+        self.results_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.results_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.results_table.customContextMenuRequested.connect(self._show_results_context_menu)
+        self.copy_results_shortcut = QShortcut(QKeySequence.Copy, self.results_table)
+        self.copy_results_shortcut.activated.connect(self._copy_selected_results)
         self._configure_results_table_for_sync_preview()
 
         self.status_label.setObjectName("statusChip")
@@ -290,10 +299,12 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(self.collision_combo, 2, 1)
         self.resolver_label = QLabel("抖音解析来源")
         settings_layout.addWidget(self.resolver_label, 3, 0, 1, 2)
-        resolver_row = QHBoxLayout()
-        resolver_row.setSpacing(12)
-        resolver_row.addWidget(self.kukutool_resolver_checkbox)
-        resolver_row.addStretch(1)
+        resolver_row = QGridLayout()
+        resolver_row.setContentsMargins(0, 0, 0, 0)
+        resolver_row.setSpacing(8)
+        resolver_row.addWidget(self.native_resolver_checkbox, 0, 0)
+        resolver_row.addWidget(self.cdn_resolver_checkbox, 1, 0)
+        resolver_row.addWidget(self.kukutool_resolver_checkbox, 2, 0)
         self.resolver_widget = QWidget()
         self.resolver_widget.setLayout(resolver_row)
         settings_layout.addWidget(self.resolver_widget, 4, 0, 1, 2)
@@ -326,8 +337,9 @@ class MainWindow(QMainWindow):
         share_layout = QVBoxLayout()
         share_layout.setContentsMargins(12, 14, 12, 12)
         share_layout.setSpacing(8)
-        self.share_hint = QLabel("粘贴抖音分享文案或短链，图文使用原生解析，视频使用 CDN 解析。")
+        self.share_hint = QLabel("粘贴抖音分享文案或短链，视频使用所选来源，图文需要选择原生解析。")
         self.share_hint.setObjectName("sectionHint")
+        self.share_hint.setWordWrap(True)
         share_layout.addWidget(self.share_hint)
         share_layout.addWidget(self.share_input)
         share_actions = QHBoxLayout()
@@ -341,7 +353,7 @@ class MainWindow(QMainWindow):
         results_layout = QVBoxLayout()
         results_layout.setContentsMargins(12, 14, 12, 12)
         results_layout.setSpacing(8)
-        results_hint = QLabel("批量预览和单链接解析共用这一张表；每个清晰度版本都会标记解析来源。")
+        results_hint = QLabel("悬停查看完整内容，选中单元格后按 Ctrl+C 复制。")
         results_hint.setObjectName("sectionHint")
         results_layout.addWidget(results_hint)
         results_layout.addWidget(self.results_table)
@@ -367,6 +379,7 @@ class MainWindow(QMainWindow):
         self.activity_log_view = QPlainTextEdit()
         self.activity_log_view.setReadOnly(True)
         self.activity_log_view.setPlaceholderText("解析和下载过程将在这里显示")
+        self.activity_log_view.setMinimumHeight(120)
         self.activity_log_view.setMaximumHeight(150)
         results_panel_layout.addWidget(QLabel("处理日志"))
         results_panel_layout.addWidget(self.activity_log_view)
@@ -436,7 +449,7 @@ class MainWindow(QMainWindow):
         self.bilibili_resolver_hint.setVisible(is_bilibili)
         if is_douyin:
             self.sync_hint.setText("打开抖音收藏页或作者作品页。先检查当前页面，再下载首个样本确认链路。")
-            self.share_hint.setText("粘贴抖音分享文案或短链，图文使用原生解析，视频使用 CDN 解析。")
+            self.share_hint.setText("粘贴抖音分享文案或短链，视频使用所选来源，图文需要选择原生解析。")
             self.share_input.setPlaceholderText("粘贴抖音分享文案、短链或视频链接")
             self.bilibili_resolver_hint.setText("Bilibili 固定使用原生解析和登录 cookies")
         elif is_bilibili:
@@ -529,7 +542,11 @@ class MainWindow(QMainWindow):
             self.controller.set_retry_count(self.retry_input.text())
             self.controller.set_collision_policy(str(self.collision_combo.currentData()))
             if self.controller.platform_mode == "douyin":
-                sources = ("native", "cdn", "kukutool") if self.kukutool_resolver_checkbox.isChecked() else ("native", "cdn")
+                sources = tuple(source for source, checkbox in (
+                    ("native", self.native_resolver_checkbox),
+                    ("cdn", self.cdn_resolver_checkbox),
+                    ("kukutool", self.kukutool_resolver_checkbox),
+                ) if checkbox.isChecked())
                 self.controller.set_resolver_sources(sources)
         except ValueError as exc:
             self.controller.status_text = f"错误: {exc}"
@@ -551,10 +568,11 @@ class MainWindow(QMainWindow):
         self.refresh_results_table()
 
     def refresh_results_table(self) -> None:
-        if self._rendered_results_revision != self.controller.results_revision:
-            self.results_table.clearContents()
-            self.results_table.setRowCount(0)
-            self._rendered_results_revision = self.controller.results_revision
+        if self._rendered_results_revision == self.controller.results_revision:
+            return
+        self.results_table.clearContents()
+        self.results_table.setRowCount(0)
+        self._rendered_results_revision = self.controller.results_revision
         if self.controller.results_mode == "share_parse":
             self._configure_results_table_for_share_variants()
             self._refresh_share_results_rows()
@@ -565,23 +583,43 @@ class MainWindow(QMainWindow):
     def _configure_results_table_for_share_variants(self) -> None:
         self.results_table.setColumnCount(7)
         self.results_table.setHorizontalHeaderLabels(["选择", "清晰度", "来源", "编码", "码率", "大小", "推荐"])
-        self.results_table.setColumnWidth(0, 80)
-        self.results_table.setColumnWidth(1, 140)
-        self.results_table.setColumnWidth(2, 120)
-        self.results_table.setColumnWidth(3, 140)
-        self.results_table.setColumnWidth(4, 140)
-        self.results_table.setColumnWidth(5, 140)
-        self.results_table.setColumnWidth(6, 100)
+        for index, width in enumerate((55, 100, 85, 80, 100, 95, 55)):
+            self.results_table.setColumnWidth(index, width)
 
     def _configure_results_table_for_sync_preview(self) -> None:
         self.results_table.setColumnCount(6)
         self.results_table.setHorizontalHeaderLabels(["作者", "标题", "视频ID", "解析来源", "可用版本", "默认下载"])
-        self.results_table.setColumnWidth(0, 140)
-        self.results_table.setColumnWidth(1, 280)
-        self.results_table.setColumnWidth(2, 180)
-        self.results_table.setColumnWidth(3, 140)
-        self.results_table.setColumnWidth(4, 380)
-        self.results_table.setColumnWidth(5, 140)
+        for index, width in enumerate((100, 150, 145, 100, 180, 100)):
+            self.results_table.setColumnWidth(index, width)
+
+    @staticmethod
+    def _results_item(value: str) -> QTableWidgetItem:
+        item = QTableWidgetItem(value)
+        item.setToolTip(f"<p style='white-space: pre-wrap'>{escape(value)}</p>" if value else "")
+        return item
+
+    def _copy_selected_results(self) -> None:
+        indexes = self.results_table.selectedIndexes()
+        if not indexes:
+            return
+        rows: dict[int, dict[int, str]] = {}
+        for index in indexes:
+            rows.setdefault(index.row(), {})[index.column()] = index.data() or ""
+        columns = sorted({column for row in rows.values() for column in row})
+        QApplication.clipboard().setText("\n".join(
+            "\t".join(rows[row].get(column, "") for column in columns)
+            for row in sorted(rows)
+        ))
+
+    def _show_results_context_menu(self, position) -> None:
+        index = self.results_table.indexAt(position)
+        if not index.isValid():
+            return
+        if not self.results_table.selectionModel().isSelected(index):
+            self.results_table.setCurrentCell(index.row(), index.column())
+        menu = QMenu(self.results_table)
+        menu.addAction("复制所选内容", self._copy_selected_results)
+        menu.exec(self.results_table.viewport().mapToGlobal(position))
 
     def _refresh_share_results_rows(self) -> None:
         variants = self.controller.share_variants
@@ -595,24 +633,24 @@ class MainWindow(QMainWindow):
                 self.results_table.setItem(row, 0, check_item)
             bit_rate = getattr(variant, "bit_rate", None)
             file_size = getattr(variant, "file_size", None)
-            self.results_table.setItem(row, 1, QTableWidgetItem(getattr(variant, "quality_label", "")))
-            self.results_table.setItem(row, 2, QTableWidgetItem(getattr(variant, "provider_id", "native")))
-            self.results_table.setItem(row, 3, QTableWidgetItem(getattr(variant, "codec_label", "")))
-            self.results_table.setItem(row, 4, QTableWidgetItem("" if bit_rate is None else f"{bit_rate / 1000:.0f} kbps"))
-            self.results_table.setItem(row, 5, QTableWidgetItem("" if file_size is None else f"{file_size / 1024 / 1024:.2f} MB"))
-            self.results_table.setItem(row, 6, QTableWidgetItem("是" if getattr(variant, "is_recommended", False) else ""))
+            self.results_table.setItem(row, 1, self._results_item(getattr(variant, "quality_label", "")))
+            self.results_table.setItem(row, 2, self._results_item(getattr(variant, "provider_id", "native")))
+            self.results_table.setItem(row, 3, self._results_item(getattr(variant, "codec_label", "")))
+            self.results_table.setItem(row, 4, self._results_item("" if bit_rate is None else f"{bit_rate / 1000:.0f} kbps"))
+            self.results_table.setItem(row, 5, self._results_item("" if file_size is None else f"{file_size / 1024 / 1024:.2f} MB"))
+            self.results_table.setItem(row, 6, self._results_item("是" if getattr(variant, "is_recommended", False) else ""))
 
     def _refresh_sync_preview_rows(self) -> None:
         items = self.controller.sync_preview_items
         self.results_table.setRowCount(len(items))
         for row, item in enumerate(items):
             metadata = getattr(item, "metadata")
-            self.results_table.setItem(row, 0, QTableWidgetItem(getattr(metadata, "author_name", "")))
-            self.results_table.setItem(row, 1, QTableWidgetItem(getattr(metadata, "title", "") or getattr(metadata, "video_id", "")))
-            self.results_table.setItem(row, 2, QTableWidgetItem(getattr(metadata, "video_id", "")))
-            self.results_table.setItem(row, 3, QTableWidgetItem(getattr(item, "provider_summary", "")))
-            self.results_table.setItem(row, 4, QTableWidgetItem(getattr(item, "variant_summary", "")))
-            self.results_table.setItem(row, 5, QTableWidgetItem(getattr(item, "selected_quality_label", "") or ""))
+            self.results_table.setItem(row, 0, self._results_item(getattr(metadata, "author_name", "")))
+            self.results_table.setItem(row, 1, self._results_item(getattr(metadata, "title", "") or getattr(metadata, "video_id", "")))
+            self.results_table.setItem(row, 2, self._results_item(getattr(metadata, "video_id", "")))
+            self.results_table.setItem(row, 3, self._results_item(getattr(item, "provider_summary", "")))
+            self.results_table.setItem(row, 4, self._results_item(getattr(item, "variant_summary", "")))
+            self.results_table.setItem(row, 5, self._results_item(getattr(item, "selected_quality_label", "") or ""))
 
     def _checked_share_variant_row(self) -> int:
         for row in range(self.results_table.rowCount()):

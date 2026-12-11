@@ -89,6 +89,8 @@ class DouyinAdapter:
         download_url = self._select_best_media_url(video, required=False)
         if download_url is None:
             download_url = self._select_primary_image_url(detail)
+        if download_url is None and (video.get("play_addr") or {}).get("uri"):
+            download_url = page_url
         if download_url is None:
             raise RuntimeError("抖音作品详情中未找到可下载的媒体地址")
         return VideoMetadata(
@@ -136,7 +138,7 @@ class DouyinAdapter:
         deduped: dict[str, VideoVariant] = {}
         for variant in variants:
             existing = deduped.get(variant.quality_label)
-            if existing is None or self._variant_priority(variant) > self._variant_priority(existing):
+            if existing is None or self._size_priority(variant) > self._size_priority(existing):
                 deduped[variant.quality_label] = variant
         variants = list(deduped.values())
         variants.sort(
@@ -390,3 +392,6 @@ class DouyinAdapter:
             variant.bit_rate or 0,
             variant.file_size or 0,
         )
+
+    def _size_priority(self, variant: VideoVariant) -> tuple:
+        return (variant.file_size is not None, variant.file_size or 0, self._variant_priority(variant))

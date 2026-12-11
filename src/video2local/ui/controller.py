@@ -26,7 +26,7 @@ class MainController:
     collision_policy: str = "skip"
     flat_output_enabled: bool = False
     diagnostics_text: str = ""
-    resolver_sources: tuple[str, ...] = ("native", "kukutool", "cdn")
+    resolver_sources: tuple[str, ...] = ("native", "cdn")
     platform_mode: str = "douyin"
 
     def __post_init__(self) -> None:

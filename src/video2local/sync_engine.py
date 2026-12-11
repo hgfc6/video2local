@@ -102,6 +102,8 @@ class SyncEngine:
             existing_paths = self.archive_manager.find_existing_paths(target_path.parent, filename_stem)
             if existing_paths and collision_policy == "skip":
                 skipped_count += 1
+                if getattr(self, "activity_callback", None):
+                    self.activity_callback(f"作品 {metadata.video_id} 已存在，跳过下载: {existing_paths[0]}，现有大小 {existing_paths[0].stat().st_size} 字节")
                 report_rows.append(
                     self._report_row(
                         platform=metadata.platform,
@@ -151,7 +153,9 @@ class SyncEngine:
                         )
                         downloaded_count += 1
                         if getattr(self, "activity_callback", None):
-                            self.activity_callback(f"下载完成 {metadata.video_id}: {local_path}")
+                            path = Path(local_path)
+                            actual_size = f"{path.stat().st_size} 字节" if path.is_file() else "未知"
+                            self.activity_callback(f"下载完成 {metadata.video_id}: 来源 {metadata.selected_provider_id or '未知'}，实际大小 {actual_size}，文件 {local_path}")
                         report_rows.append(
                             self._report_row(
                                 platform=metadata.platform,
@@ -278,6 +282,7 @@ class SyncEngine:
         selected_quality: str = "",
         expected_file_size: str = "",
         selected_file_size: str = "",
+        candidate_summary: str = "",
         actual_file_size: str = "",
         download_url: str = "",
     ) -> dict[str, str]:
@@ -296,6 +301,7 @@ class SyncEngine:
             "selected_quality": selected_quality,
             "expected_file_size": expected_file_size,
             "selected_file_size": selected_file_size,
+            "candidate_summary": candidate_summary,
             "actual_file_size": actual_file_size,
             "download_url": download_url,
         }
@@ -310,6 +316,7 @@ class SyncEngine:
             "selected_quality": metadata.selected_quality_label or "",
             "expected_file_size": "" if metadata.expected_file_size is None else str(metadata.expected_file_size),
             "selected_file_size": "" if metadata.selected_file_size is None else str(metadata.selected_file_size),
+            "candidate_summary": metadata.candidate_summary,
             "actual_file_size": actual_size,
             "download_url": metadata.download_url,
         }
@@ -340,6 +347,7 @@ class SyncEngine:
                     f"错误详情: {row['error_message'] or '-'}",
                     f"最终解析来源: {row['selected_provider'] or '-'}",
                     f"最终清晰度: {row['selected_quality'] or '-'}",
+                    f"候选版本: {row['candidate_summary'] or '-'}",
                     f"解析版本大小: {row['selected_file_size'] or '-'}",
                     f"解析文件大小: {row['expected_file_size'] or '-'}",
                     f"实际文件大小: {row['actual_file_size'] or '-'}",

@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from video2local.browser import DouyinPublicSession, DouyinSignedSession, KukutoolSession
 from video2local.config import AppSettings
 from video2local.domain import VideoVariant
@@ -156,6 +158,38 @@ def test_cdn_douyin_resolver_uses_default_ratio_and_records_redirected_url(tmp_p
             provider_id="cdn",
         )
     ]
+
+
+@pytest.mark.parametrize("url,content_type,accepted", [
+    ("https://v5-se.zjyd.zcidclink.com/path/video.mp4", "video/mp4", True),
+    ("https://new-cdn.example.net/path/video.mp4", "video/mp4", True),
+    ("https://v5-se.zjyd.zcidclink.com/path/video.mp4", "text/html", False),
+    ("http://new-cdn.example.net/video.mp4", "video/mp4", False),
+    ("https://127.0.0.1/video.mp4", "video/mp4", False),
+    ("https://localhost/video.mp4", "video/mp4", False),
+])
+def test_cdn_accepts_valid_video_redirects_only(tmp_path: Path, url: str, content_type: str, accepted: bool) -> None:
+    resolver = CdnDouyinResolver(settings=AppSettings.default_for_root(tmp_path))
+    payload = {"aweme_detail": {"video": {"play_addr": {"uri": "video-id"}}}}
+
+    class Response:
+        headers = {"Content-Length": "123", "Content-Type": content_type}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def geturl(self):
+            return url
+
+    with patch("video2local.resolvers.urlopen", return_value=Response()):
+        if accepted:
+            assert resolver.resolve_variants_from_payload(payload)[0].download_url == url
+        else:
+            with pytest.raises(RuntimeError):
+                resolver.resolve_variants_from_payload(payload)
 
 
 def test_kukutool_resolver_returns_variants_without_opening_a_native_metadata_page(tmp_path: Path) -> None:

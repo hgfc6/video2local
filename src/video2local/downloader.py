@@ -271,7 +271,7 @@ class YtDlpService:
         return f"视频信息解析失败，yt-dlp 未返回可读结果: {url}"
 
     def should_download_direct(self, metadata: VideoMetadata) -> bool:
-        if metadata.media_type in {"image", "live_photo"}:
+        if metadata.media_type in {"image", "live_photo"} or metadata.selected_provider_id == "cdn":
             return True
         download_url = metadata.download_url
         return any(
@@ -404,6 +404,11 @@ class YtDlpService:
         output_path: Path | None = None
         try:
             with urlopen(http_request, timeout=DIRECT_DOWNLOAD_TIMEOUT_SECONDS) as response:
+                if metadata.selected_provider_id == "cdn":
+                    headers = getattr(response, "headers", None)
+                    content_type = (headers.get("Content-Type", "") if headers is not None else "").split(";", 1)[0].strip().lower()
+                    if content_type and not content_type.startswith("video/") and content_type != "application/octet-stream":
+                        raise RuntimeError(f"CDN 下载返回非视频内容: {content_type}")
                 extension = self._direct_media_extension(metadata, response)
                 output_path = request.download_dir / f"{request.filename_stem}.{extension}"
                 with output_path.open("wb") as output_file:

@@ -36,6 +36,7 @@ class VideoMetadata:
     selected_provider_id: str | None = None
     selected_quality_label: str | None = None
     selected_file_size: int | None = None
+    candidate_summary: str = ""
 
 
 @dataclass(frozen=True)

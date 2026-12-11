@@ -5,6 +5,8 @@ from unittest.mock import patch
 import json
 from urllib.error import HTTPError
 
+import pytest
+
 from video2local.domain import SourceType, VideoMetadata
 from video2local.downloader import DownloadRequest, YtDlpService
 
@@ -330,6 +332,39 @@ def test_download_direct_cdn_media_rejects_a_size_mismatch(tmp_path: Path) -> No
             raise AssertionError("expected a CDN file-size validation error")
 
     assert not list(tmp_path.glob("*.mp4"))
+
+
+def test_selected_cdn_variant_is_downloaded_directly_on_zcidclink() -> None:
+    service = YtDlpService(binary_name="yt-dlp")
+    metadata = VideoMetadata(
+        platform="douyin", source_type=SourceType.FAVORITES, video_id="123", title="测试",
+        author_name="作者", page_url="https://www.douyin.com/video/123",
+        download_url="https://v5-se.zjyd.zcidclink.com/path/video.mp4", selected_provider_id="cdn",
+    )
+    assert service.should_download_direct(metadata)
+
+
+def test_selected_cdn_download_rejects_html_response(tmp_path: Path) -> None:
+    service = YtDlpService(binary_name="yt-dlp")
+    metadata = VideoMetadata(
+        platform="douyin", source_type=SourceType.FAVORITES, video_id="123", title="测试",
+        author_name="作者", page_url="https://www.douyin.com/video/123",
+        download_url="https://new-cdn.example.net/video.mp4", selected_provider_id="cdn",
+    )
+
+    class Response:
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+    with patch("video2local.downloader.urlopen", return_value=Response()):
+        with pytest.raises(RuntimeError, match="非视频内容"):
+            service.download(metadata, tmp_path)
+    assert not list(tmp_path.iterdir())
 
 
 def test_download_direct_image_url_uses_response_content_type_without_yt_dlp(tmp_path: Path) -> None:
