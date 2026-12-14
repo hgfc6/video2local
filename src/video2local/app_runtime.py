@@ -17,6 +17,7 @@ from video2local.archive import ArchiveManager
 from video2local.adapters.base import SourceDescriptor
 from video2local.adapters.bilibili import BilibiliAdapter
 from video2local.adapters.douyin import DouyinAdapter
+from video2local.adapters.youtube import YouTubeAdapter
 from video2local.browser import ChromeLaunchSpec, ChromeRemoteSession, DouyinPublicSession, DouyinSignedSession, KukutoolSession
 from video2local.config import AppSettings, load_output_directory, save_output_directory
 from video2local.downloader import YtDlpService
@@ -32,6 +33,7 @@ class AppRuntime:
     def __post_init__(self) -> None:
         self.adapter = DouyinAdapter()
         self.bilibili_adapter = BilibiliAdapter()
+        self.youtube_adapter = YouTubeAdapter()
         self.browser_session = ChromeRemoteSession()
         self.signed_session = DouyinSignedSession()
         self.public_session = DouyinPublicSession()
@@ -108,7 +110,7 @@ class AppRuntime:
         self.share_resolver = self._build_share_resolver_chain()
 
     def set_active_platform(self, platform: str) -> None:
-        if platform not in {"douyin", "bilibili"}:
+        if platform not in {"douyin", "bilibili", "youtube"}:
             raise ValueError(f"不支持的平台工作台: {platform}")
         self.active_platform = platform
 
@@ -116,8 +118,8 @@ class AppRuntime:
         self.ensure_directories()
         launch_spec = ChromeLaunchSpec.detect(self.settings.paths.chrome_profile_dir)
         start_urls = (
-            ("https://www.bilibili.com/",)
-            if self.active_platform == "bilibili"
+            (("https://www.bilibili.com/",) if self.active_platform == "bilibili" else ("https://www.youtube.com/",))
+            if self.active_platform in {"bilibili", "youtube"}
             else (
                 "https://www.douyin.com/user/self?from_tab_name=main&showSubTab=video&showTab=favorite_collection",
                 self.settings.share_resolvers.kukutool_base_url,
@@ -137,7 +139,7 @@ class AppRuntime:
         all_sources = [
             source
             for page_url in page_urls
-            for adapter in (self.adapter, self.bilibili_adapter)
+            for adapter in (self.adapter, self.bilibili_adapter, self.youtube_adapter)
             if (source := adapter.detect_source(page_url)) is not None
         ]
         sources = all_sources
@@ -150,12 +152,15 @@ class AppRuntime:
         active_platform_domain = {
             "douyin": "douyin.com",
             "bilibili": "bilibili.com",
+            "youtube": "youtube.com",
         }.get(self.active_platform or "")
         if active_platform_domain and any(active_platform_domain in page_url for page_url in page_urls):
-            platform_name = "抖音" if self.active_platform == "douyin" else "Bilibili"
+            platform_name = {"douyin": "抖音", "bilibili": "Bilibili", "youtube": "YouTube"}[self.active_platform]
+            if self.active_platform == "youtube":
+                raise RuntimeError("当前 YouTube 页面不受支持，请打开频道的视频页或播放列表后再开始")
             raise RuntimeError(f"当前 {platform_name} 页面不受支持，请打开收藏夹或 UP 主投稿页后再开始")
         if all_sources and self.active_platform is not None:
-            platform_name = "抖音" if all_sources[0].platform == "douyin" else "Bilibili"
+            platform_name = {"douyin": "抖音", "bilibili": "Bilibili", "youtube": "YouTube"}[all_sources[0].platform]
             raise RuntimeError(f"当前工作台为其他平台，请先切换到 {platform_name}")
         page_url = page_urls[0] if page_urls else ""
         if not page_url or page_url.startswith("chrome://"):
@@ -192,7 +197,7 @@ class AppRuntime:
             summary = self.sync_engine.sync_items(
                 items,
                 progress_callback=self._store_progress,
-                cookies_file=cookies_path,
+                cookies_file=cookies_path if source.platform != "youtube" else None,
                 retry_count=self.retry_count,
                 report_dir=self.output_root,
                 discovered_count=len(candidate_urls),
@@ -387,16 +392,26 @@ class AppRuntime:
         _, local_path = self._download_with_collision(
             metadata,
             target_dir,
-            cookies_file=cookies_path,
+            cookies_file=cookies_path if source.platform != "youtube" else None,
         )
         return SampleDownloadResult(metadata=metadata, local_path=local_path)
 
     def parse_share_text(self, raw_text: str) -> ShareParseResult:
         self.ensure_directories()
+        if "youtube.com" in raw_text.lower() or "youtu.be" in raw_text.lower():
+            return self._parse_youtube_share_text(raw_text)
         if self._is_bilibili_share_text(raw_text):
             return self._parse_bilibili_share_text(raw_text)
         share_url = self.adapter.extract_share_url(raw_text)
         return self._parse_douyin_share_text(share_url)
+
+    def _parse_youtube_share_text(self, raw_text: str) -> ShareParseResult:
+        url = self.youtube_adapter.extract_share_url(raw_text)
+        payload = self.downloader.probe_video_info(url=url)
+        metadata, variants = self.youtube_adapter.parse_video_info(payload, source_type=SourceType.SHARE_LINK, source_url=url)
+        if not variants:
+            raise RuntimeError("YouTube 未返回可下载的音视频版本")
+        return ShareParseResult("native", url, metadata.page_url, metadata, variants)
 
     def _parse_douyin_share_text(self, share_url: str) -> ShareParseResult:
         canonical_url, metadata, provider_summary, variants = self._resolve_douyin_variants(
@@ -642,8 +657,8 @@ class AppRuntime:
     def _collect_candidate_urls(self, source: SourceDescriptor) -> list[str]:
         candidate_urls: list[str] = []
         seen_urls: set[str] = set()
-        adapter = self.adapter if source.platform == "douyin" else self.bilibili_adapter
-        snapshot_options = {"scroll_rounds": 8, "pause_ms": 700} if source.platform == "bilibili" else {}
+        adapter = {"douyin": self.adapter, "bilibili": self.bilibili_adapter, "youtube": self.youtube_adapter}[source.platform]
+        snapshot_options = {"scroll_rounds": 8, "pause_ms": 700} if source.platform in {"bilibili", "youtube"} else {}
         for html in self.browser_session.fetch_active_page_html_snapshots(
             target_url=source.page_url,
             **snapshot_options,
@@ -768,15 +783,16 @@ class AppRuntime:
                 selected_file_size=None if selected_variant is None else selected_variant.file_size,
                 variants=variants,
             )
-        if source.platform == "bilibili":
-            payload = self.downloader.probe_video_info(url=page_url, cookies_file=cookies_path)
-            metadata, variants = self.bilibili_adapter.parse_video_info(
+        if source.platform in {"bilibili", "youtube"}:
+            payload = self.downloader.probe_video_info(url=page_url, cookies_file=cookies_path if source.platform == "bilibili" else None)
+            adapter = self.bilibili_adapter if source.platform == "bilibili" else self.youtube_adapter
+            metadata, variants = adapter.parse_video_info(
                 payload,
                 source_type=source.source_type,
                 source_url=page_url,
             )
             if not variants:
-                raise RuntimeError("哔哩哔哩视频未返回可用的带音频版本，请检查登录态或权限限制")
+                raise RuntimeError("视频未返回可用的音视频版本，请检查登录态或权限限制")
             selected_variant = next((variant for variant in variants if variant.is_recommended), variants[0])
             if selected_variant is not None:
                 metadata = replace(metadata, format_selector=selected_variant.format_selector)

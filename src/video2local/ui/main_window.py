@@ -160,15 +160,18 @@ class MainWindow(QMainWindow):
         self.guide_label.setWordWrap(True)
         self.douyin_platform_button = QPushButton("抖音工作台")
         self.bilibili_platform_button = QPushButton("Bilibili 工作台")
-        for button in (self.douyin_platform_button, self.bilibili_platform_button):
+        self.youtube_platform_button = QPushButton("YouTube 工作台")
+        for button in (self.douyin_platform_button, self.bilibili_platform_button, self.youtube_platform_button):
             button.setObjectName("platformButton")
             button.setCheckable(True)
         self.douyin_platform_button.setChecked(True)
         self.platform_buttons = QButtonGroup(self)
         self.platform_buttons.addButton(self.douyin_platform_button)
         self.platform_buttons.addButton(self.bilibili_platform_button)
+        self.platform_buttons.addButton(self.youtube_platform_button)
         self.douyin_platform_button.clicked.connect(lambda: self.handle_platform_switch("douyin"))
         self.bilibili_platform_button.clicked.connect(lambda: self.handle_platform_switch("bilibili"))
+        self.youtube_platform_button.clicked.connect(lambda: self.handle_platform_switch("youtube"))
         self.output_dir_input = QLineEdit(self.controller.output_dir_text)
         self.output_dir_input.setReadOnly(True)
         self.output_dir_input.setPlaceholderText("请选择下载输出目录")
@@ -274,6 +277,7 @@ class MainWindow(QMainWindow):
         title_row.addStretch(1)
         title_row.addWidget(self.douyin_platform_button)
         title_row.addWidget(self.bilibili_platform_button)
+        title_row.addWidget(self.youtube_platform_button)
         hero_layout.addLayout(title_row)
         output_row = QHBoxLayout()
         output_row.setSpacing(8)
@@ -458,6 +462,7 @@ class MainWindow(QMainWindow):
         is_bilibili = platform == "bilibili"
         self.douyin_platform_button.setChecked(is_douyin)
         self.bilibili_platform_button.setChecked(is_bilibili)
+        self.youtube_platform_button.setChecked(platform == "youtube")
         self.resolver_label.setVisible(is_douyin)
         self.resolver_widget.setVisible(is_douyin)
         self.bilibili_resolver_hint.setVisible(is_bilibili)
@@ -471,6 +476,10 @@ class MainWindow(QMainWindow):
             self.share_hint.setText("粘贴 Bilibili 视频链接、b23 短链或分享文案，原生解析后下载所选版本。")
             self.share_input.setPlaceholderText("粘贴 Bilibili 视频链接、b23 短链或分享文案")
             self.bilibili_resolver_hint.setText("Bilibili 固定使用原生解析和登录 cookies")
+        else:
+            self.sync_hint.setText("打开 YouTube 播放列表或频道的视频页，批量采集当前页面中的视频。")
+            self.share_hint.setText("粘贴 YouTube 视频链接或分享文案，查看可用画质后下载。")
+            self.share_input.setPlaceholderText("粘贴 YouTube 视频链接或分享文案")
 
     def handle_launch(self) -> None:
         self.controller.launch_chrome()

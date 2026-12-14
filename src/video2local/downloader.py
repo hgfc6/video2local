@@ -133,6 +133,10 @@ class YtDlpService:
             "-o",
             output_template,
         ]
+        if "youtube.com" in request.url or "youtu.be" in request.url:
+            command.append("--no-playlist")
+            if shutil.which("node"):
+                command.extend(["--js-runtimes", "node"])
         ffmpeg_directory = self._ffmpeg_directory()
         if ffmpeg_directory is not None:
             command.extend(["--ffmpeg-location", str(ffmpeg_directory)])
@@ -181,6 +185,8 @@ class YtDlpService:
         cookies_from_browser: str | None = None,
         cookies_file: Path | None = None,
     ) -> dict:
+        if ("youtube.com" in url or "youtu.be" in url) and not (shutil.which("node") or shutil.which("deno")):
+            raise RuntimeError("YouTube 解析需要 Node.js 22+ 或 Deno 2.3+，请安装并加入 PATH 后重试")
         if self._uses_embedded_ytdlp():
             return self._probe_with_embedded_ytdlp(
                 url=url,
@@ -193,6 +199,10 @@ class YtDlpService:
             "--skip-download",
             "--dump-single-json",
         ]
+        if "youtube.com" in url or "youtu.be" in url:
+            command.append("--no-playlist")
+            if shutil.which("node"):
+                command.extend(["--js-runtimes", "node"])
         if cookies_file is not None:
             command.extend(["--cookies", str(cookies_file)])
         elif cookies_from_browser:
@@ -252,6 +262,8 @@ class YtDlpService:
             cookies_from_browser=cookies_from_browser,
             cookies_file=cookies_file,
         )
+        if ("youtube.com" in url or "youtu.be" in url) and shutil.which("node"):
+            options["js_runtimes"] = {"node": {}}
         options["skip_download"] = True
         try:
             with YoutubeDL(options) as ydl:
@@ -292,6 +304,8 @@ class YtDlpService:
         filename_stem: str | None = None,
         format_selector: str | None = None,
     ) -> tuple[str, str]:
+        if metadata.platform == "youtube" and not (shutil.which("node") or shutil.which("deno")):
+            raise RuntimeError("YouTube 下载需要 Node.js 22+ 或 Deno 2.3+，请安装并加入 PATH 后重试")
         format_selector = format_selector or metadata.format_selector
         if self.should_download_direct(metadata):
             return self._download_direct_media(metadata, target_dir, filename_stem=filename_stem)
@@ -300,7 +314,7 @@ class YtDlpService:
         request = self.build_request(
             metadata=metadata,
             download_dir=target_dir,
-            cookies_from_browser=None if metadata.platform == "bilibili" else "chrome",
+            cookies_from_browser=None if metadata.platform in {"bilibili", "youtube"} else "chrome",
             cookies_file=cookies_file,
             filename_stem=filename_stem,
             format_selector=format_selector,
@@ -327,6 +341,8 @@ class YtDlpService:
             cookies_from_browser=request.cookies_from_browser,
             cookies_file=request.cookies_file,
         )
+        if ("youtube.com" in request.url or "youtu.be" in request.url) and shutil.which("node"):
+            options["js_runtimes"] = {"node": {}}
         options.update(
             {
                 "format": request.format_selector or "bv*+ba/b",

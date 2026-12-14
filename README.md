@@ -4,7 +4,8 @@ Video2Local 是一个 Python 桌面工具，用于将网页视频归档到本地
 
 ## 当前能力
 
-- 平台工作台：顶部切换 `抖音` 或 `Bilibili`；切换时清空结果，拒绝执行不属于当前平台的链接。
+- 平台工作台：顶部切换 `抖音`、`Bilibili` 或 `YouTube`；切换时清空结果，拒绝执行不属于当前平台的链接。
+- YouTube：支持公开视频单链接、频道视频页和播放列表的串行批量同步；当前采用匿名解析，按可用的最高画质合并音视频。部分视频可能需要登录或受平台限制。
 - 抖音：收藏页、作者作品页批量同步；视频可选择原生、CDN 和 Kukutool 解析，默认启用原生和 CDN。图文作品仅使用原生解析，未选原生时跳过。
 - Kukutool：可在抖音工作台手动启用，需在专用 Chrome 打开 `https://dy.kukutool.com`。
 - Bilibili：收藏夹、`space.bilibili.com/<UP主>/video` 投稿页批量同步；标准视频链接、`b23.tv` 短链和分享文案单链接解析。
@@ -77,6 +78,8 @@ python -m playwright install chromium
 ```
 
 Bilibili 的分离音视频合并需要安装 `ffmpeg`。程序会检查当前进程、当前用户和系统级 PATH，并将找到的 ffmpeg 目录显式传给 `yt-dlp`。
+
+YouTube 使用 yt-dlp 的 EJS 组件；请安装 Node.js 22 或更新版本并加入 PATH（也可安装 Deno 2.3 以上）。更新依赖：` .\.venv\Scripts\python.exe -m pip install -U "yt-dlp[default]" `。打包 EXE 后，更新 yt-dlp 需要重新打包；Node.js 或 Deno 仍需在目标机器提供。
 
 运行测试：
 

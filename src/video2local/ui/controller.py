@@ -112,7 +112,7 @@ class MainController:
             return
         detected_platform = self._share_platform(raw_text)
         if detected_platform is not None and detected_platform != self.platform_mode:
-            selected_name = "抖音" if detected_platform == "douyin" else "Bilibili"
+            selected_name = {"douyin": "抖音", "bilibili": "Bilibili", "youtube": "YouTube"}[detected_platform]
             self.status_text = f"错误: 当前为{self._platform_name()}工作台"
             self.detail_text = f"该链接属于 {selected_name}，请先切换平台工作台"
             return
@@ -237,7 +237,7 @@ class MainController:
             self.engine.set_resolver_sources(normalized)
 
     def set_platform_mode(self, platform: str) -> None:
-        if platform not in {"douyin", "bilibili"}:
+        if platform not in {"douyin", "bilibili", "youtube"}:
             raise ValueError("不支持的平台工作台")
         if platform == self.platform_mode:
             return
@@ -256,6 +256,8 @@ class MainController:
 
     def _share_platform(self, raw_text: str) -> str | None:
         lowered = raw_text.lower()
+        if "youtube.com" in lowered or "youtu.be" in lowered:
+            return "youtube"
         if "bilibili.com" in lowered or "b23.tv" in lowered:
             return "bilibili"
         if "douyin.com" in lowered or "iesdouyin.com" in lowered:
@@ -263,7 +265,7 @@ class MainController:
         return None
 
     def _platform_name(self) -> str:
-        return {"douyin": "抖音", "bilibili": "Bilibili"}[self.platform_mode]
+        return {"douyin": "抖音", "bilibili": "Bilibili", "youtube": "YouTube"}[self.platform_mode]
 
     def _clear_runtime_activity(self) -> None:
         clear_activity = getattr(self.engine, "clear_activity", None)
