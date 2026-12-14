@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from dataclasses import replace
 from collections import deque
 from datetime import datetime
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from html import unescape
 import os
 from pathlib import Path
@@ -9,13 +11,14 @@ import re
 import subprocess
 import time
 from typing import Callable
+from urllib.error import HTTPError, URLError
 
 from video2local.archive import ArchiveManager
 from video2local.adapters.base import SourceDescriptor
 from video2local.adapters.bilibili import BilibiliAdapter
 from video2local.adapters.douyin import DouyinAdapter
 from video2local.browser import ChromeLaunchSpec, ChromeRemoteSession, DouyinPublicSession, DouyinSignedSession, KukutoolSession
-from video2local.config import AppSettings
+from video2local.config import AppSettings, load_output_directory, save_output_directory
 from video2local.downloader import YtDlpService
 from video2local.domain import RuntimeActivity, SampleDownloadResult, ShareParseResult, ShareVariantDownloadResult, SkippedSyncItem, SourceType, SyncPreviewItem, SyncPreviewResult, SyncProgress, SyncRunStatus, VideoMetadata, VideoVariant
 from video2local.resolvers import CdnDouyinResolver, KukutoolResolver, NativeDouyinResolver, ResolverChain
@@ -37,8 +40,9 @@ class AppRuntime:
         self.last_progress: SyncProgress | None = None
         self.last_activity: RuntimeActivity | None = None
         self.activity_log = deque(maxlen=300)
-        self.output_root = self.settings.paths.downloads_dir
-        self.output_root_selected = False
+        remembered_output = load_output_directory(self.settings.paths.data_dir)
+        self.output_root = remembered_output or self.settings.paths.downloads_dir
+        self.output_root_selected = remembered_output is not None
         self.sync_limit: int | None = None
         self.sync_start = 1
         self.active_platform: str | None = None
@@ -49,6 +53,7 @@ class AppRuntime:
         self.last_resolution_diagnostics: dict[str, object] = {}
         self.collision_policy = "skip"
         self.archive_manager = ArchiveManager(self.settings.paths.downloads_dir)
+        self.archive_manager.download_root = self.output_root
         self.downloader = YtDlpService()
         self.downloader.archive_manager = self.archive_manager
         self.sync_engine = SyncEngine(
@@ -66,6 +71,9 @@ class AppRuntime:
         self.output_root = output_root
         self.output_root_selected = True
         self.archive_manager.download_root = output_root
+
+    def remember_output_root(self, output_root: Path) -> None:
+        save_output_directory(self.settings.paths.data_dir, output_root)
 
     def set_flat_output(self, enabled: bool) -> None:
         self.flat_output = enabled
@@ -107,14 +115,15 @@ class AppRuntime:
     def launch_chrome(self) -> None:
         self.ensure_directories()
         launch_spec = ChromeLaunchSpec.detect(self.settings.paths.chrome_profile_dir)
-        subprocess.Popen(
-            launch_spec.to_argv(
-                (
-                    "https://www.douyin.com/user/self?from_tab_name=main&showSubTab=video&showTab=favorite_collection",
-                    self.settings.share_resolvers.kukutool_base_url,
-                )
+        start_urls = (
+            ("https://www.bilibili.com/",)
+            if self.active_platform == "bilibili"
+            else (
+                "https://www.douyin.com/user/self?from_tab_name=main&showSubTab=video&showTab=favorite_collection",
+                self.settings.share_resolvers.kukutool_base_url,
             )
         )
+        subprocess.Popen(launch_spec.to_argv(start_urls))
 
     def get_current_source(self) -> SourceDescriptor:
         self.ensure_directories()
@@ -766,7 +775,9 @@ class AppRuntime:
                 source_type=source.source_type,
                 source_url=page_url,
             )
-            selected_variant = self._select_sync_variant(variants)
+            if not variants:
+                raise RuntimeError("哔哩哔哩视频未返回可用的带音频版本，请检查登录态或权限限制")
+            selected_variant = next((variant for variant in variants if variant.is_recommended), variants[0])
             if selected_variant is not None:
                 metadata = replace(metadata, format_selector=selected_variant.format_selector)
             return SyncPreviewItem(
@@ -901,7 +912,7 @@ class AppRuntime:
                     raise RuntimeError("CDN 解析需要可用的抖音原生详情")
                 merged_variants.extend(
                     self._tag_variants(
-                        self._cdn_resolver().resolve_variants_from_payload(native_detail_payload),
+                        self._resolve_cdn_variants(native_detail_payload, metadata.video_id if metadata else page_url),
                         "cdn",
                     )
                 )
@@ -996,6 +1007,39 @@ class AppRuntime:
 
     def _is_kukutool_enabled(self) -> bool:
         return "kukutool" in self.resolver_sources
+
+    def _resolve_cdn_variants(self, payload: dict, video_id: str) -> list[VideoVariant]:
+        resolver = self._cdn_resolver()
+        for attempt in range(3):
+            try:
+                return resolver.resolve_variants_from_payload(payload)
+            except Exception as exc:
+                cause = exc.__cause__ or exc
+                if isinstance(cause, HTTPError):
+                    retryable = 400 <= cause.code < 600
+                else:
+                    retryable = isinstance(cause, (URLError, TimeoutError, ConnectionError))
+                if not retryable or attempt == 2:
+                    raise
+                delay = 2 ** (attempt + 1)
+                if isinstance(cause, HTTPError) and cause.headers:
+                    retry_after = cause.headers.get("Retry-After", "")
+                    if retry_after.isdigit():
+                        delay = max(delay, int(retry_after))
+                    elif retry_after:
+                        try:
+                            retry_at = parsedate_to_datetime(retry_after)
+                            if retry_at.tzinfo is None:
+                                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                            delay = max(delay, int((retry_at - datetime.now(timezone.utc)).total_seconds() + 1))
+                        except (TypeError, ValueError, OverflowError):
+                            pass
+                self._log_activity(
+                    f"作品 {video_id} CDN 解析失败（第 {attempt + 1} 次）: {exc}；"
+                    f"{delay} 秒后重试（最多重试 2 次）"
+                )
+                time.sleep(delay)
+        raise RuntimeError("CDN 解析重试失败")
 
     def _requires_native_douyin_detail(self) -> bool:
         return True

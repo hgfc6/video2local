@@ -1,9 +1,37 @@
 from dataclasses import dataclass
+import json
+import os
 from pathlib import Path
+import tempfile
 
 DEFAULT_PLATFORM_NAME = "douyin"
 DEFAULT_SOURCE_TYPES = ("favorites", "author_videos")
 DEFAULT_KUKUTOOL_BASE_URL = "https://dy.kukutool.com"
+
+
+def load_output_directory(data_dir: Path) -> Path | None:
+    try:
+        payload = json.loads((data_dir / "output-directory.json").read_text(encoding="utf-8"))
+        value = payload.get("output_directory") if isinstance(payload, dict) else None
+        if not isinstance(value, str) or not value:
+            return None
+        path = Path(value)
+        return path if path.is_absolute() and path.is_dir() else None
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
+def save_output_directory(data_dir: Path, output_directory: Path) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=data_dir, suffix=".tmp", delete=False) as file:
+            temporary_path = Path(file.name)
+            json.dump({"output_directory": str(output_directory)}, file, ensure_ascii=False)
+        os.replace(temporary_path, data_dir / "output-directory.json")
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)

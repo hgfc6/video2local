@@ -98,6 +98,8 @@ class BilibiliAdapter:
             format_id = str(item.get("format_id") or "")
             if not format_id:
                 continue
+            if not self._has_audio(item) and best_audio is None:
+                continue
             selector = format_id
             file_size = self._file_size(item)
             if not self._has_audio(item) and best_audio is not None:
@@ -135,7 +137,9 @@ class BilibiliAdapter:
 
     def _quality_label(self, item: dict) -> str:
         height = self._int_or_none(item.get("height"))
-        return f"{height}p" if height else (str(item.get("format_note") or "未知"))
+        width = self._int_or_none(item.get("width"))
+        short_edge = min(width, height) if width and height else height
+        return f"{short_edge}p" if short_edge else (str(item.get("format_note") or "未知"))
 
     def _codec_label(self, codec: str) -> str:
         normalized = codec.lower()
@@ -158,7 +162,7 @@ class BilibiliAdapter:
         return self._int_or_none(item.get("filesize") or item.get("filesize_approx"))
 
     def _sum_sizes(self, first: int | None, second: int | None) -> int | None:
-        return first + second if first is not None and second is not None else first or second
+        return first + second if first is not None and second is not None else None
 
     def _audio_priority(self, item: dict) -> tuple[int, int]:
         return (self._bit_rate(item) or 0, self._file_size(item) or 0)

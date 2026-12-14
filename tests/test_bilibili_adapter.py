@@ -114,3 +114,33 @@ def test_parse_video_info_uses_part_number_in_stable_id() -> None:
 
     assert metadata.video_id == "BV1xx411c7mD-p2"
     assert variants[0].format_selector == "80"
+
+
+def test_bilibili_portrait_quality_uses_short_edge_and_requires_audio() -> None:
+    adapter = BilibiliAdapter()
+    video = {"format_id": "80", "height": 1920, "width": 1080, "vcodec": "avc1", "acodec": "none", "filesize": 1000}
+    assert adapter.parse_variants({"formats": [video]}) == []
+    audio = {"format_id": "30280", "vcodec": "none", "acodec": "mp4a", "abr": 192}
+    variants = adapter.parse_variants({"formats": [video, audio]})
+    assert variants[0].quality_label == "1080p"
+    assert variants[0].format_selector == "80+30280"
+    assert variants[0].file_size is None
+
+
+def test_bilibili_batch_prefers_quality_over_inflated_size(tmp_path) -> None:
+    from unittest.mock import patch
+    from video2local.adapters.base import SourceDescriptor
+    from video2local.app_runtime import AppRuntime
+    from video2local.config import AppSettings
+
+    runtime = AppRuntime(AppSettings.default_for_root(tmp_path))
+    url = "https://www.bilibili.com/video/BV123"
+    payload = {"id": "BV123", "webpage_url": url, "formats": [
+        {"format_id": "80", "height": 1080, "width": 1920, "vcodec": "avc1", "acodec": "mp4a", "filesize": 100},
+        {"format_id": "64", "height": 720, "width": 1280, "vcodec": "avc1", "acodec": "mp4a", "filesize": 200},
+    ]}
+    source = SourceDescriptor("bilibili", SourceType.AUTHOR_VIDEOS, "https://space.bilibili.com/123/video")
+    with patch.object(runtime.downloader, "probe_video_info", return_value=payload):
+        preview = runtime._build_preview_item(page_url=url, source=source, cookies_path=tmp_path / "cookies.txt")
+    assert preview.selected_quality_label == "1080p"
+    assert preview.metadata.format_selector == "80"

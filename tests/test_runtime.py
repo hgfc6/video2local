@@ -61,6 +61,21 @@ def test_launch_chrome_creates_directories_and_starts_process(tmp_path: Path) ->
     )
 
 
+def test_launch_chrome_opens_bilibili_home_for_bilibili_workbench(tmp_path: Path) -> None:
+    settings = AppSettings.default_for_root(tmp_path)
+    runtime = AppRuntime(settings=settings)
+    runtime.set_active_platform("bilibili")
+    launch_spec = ChromeLaunchSpec(
+        executable_path=Path("C:/Chrome/chrome.exe"),
+        user_data_dir=settings.paths.chrome_profile_dir,
+        remote_debugging_port=9222,
+    )
+    with patch("video2local.app_runtime.ChromeLaunchSpec.detect", return_value=launch_spec):
+        with patch("video2local.app_runtime.subprocess.Popen") as popen_mock:
+            runtime.launch_chrome()
+    popen_mock.assert_called_once_with(launch_spec.to_argv(("https://www.bilibili.com/",)))
+
+
 def test_sync_variant_selection_keeps_best_video_and_all_images(tmp_path: Path) -> None:
     runtime = AppRuntime(settings=AppSettings.default_for_root(tmp_path))
     variants = [

@@ -67,7 +67,7 @@ def test_main_window_builds_buttons_and_status_label() -> None:
     assert "结果预览" in group_titles
     assert "同步设置" in group_titles
     assert len(window.findChildren(QTableWidget)) == 1
-    assert len(window.findChildren(QSplitter)) == 1
+    assert len(window.findChildren(QSplitter)) == 2
     assert window.height() <= 820
     scroll_areas = window.findChildren(QScrollArea)
     assert len(scroll_areas) == 1
@@ -101,6 +101,31 @@ def test_main_window_keeps_sync_preview_table_scrollable() -> None:
     assert window.results_table.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOn
     assert window.results_table.minimumHeight() >= 220
     assert window.results_table.wordWrap() is False
+
+    window.close()
+    app.quit()
+
+
+def test_compact_window_keeps_results_and_log_separate_with_long_status() -> None:
+    app = QApplication.instance() or QApplication([])
+    controller = MainController(engine=FakeEngine())
+    window = MainWindow(controller)
+    window.resize(1100, 700)
+    controller.detail_text = "很长的作品标题和错误详情" * 60
+    controller.summary_text = "很长的同步摘要" * 60
+    window.show()
+    window.refresh_labels()
+    app.processEvents()
+
+    splitter = window.findChild(QSplitter, "resultsSplitter")
+    assert splitter is not None and splitter.orientation() == Qt.Vertical
+    assert window.results_table.height() >= 220
+    assert window.activity_log_view.height() >= 120
+    assert window.results_group.geometry().bottom() < window.activity_log_view.mapTo(splitter, window.activity_log_view.rect().topLeft()).y()
+    assert window.status_label.width() >= 110
+    assert window.source_label.width() >= 110
+    assert window.detail_label.toolTip() == controller.detail_text
+    assert window.findChild(QScrollArea, "sidebarScroll").widgetResizable()
 
     window.close()
     app.quit()

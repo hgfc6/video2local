@@ -300,7 +300,7 @@ class YtDlpService:
         request = self.build_request(
             metadata=metadata,
             download_dir=target_dir,
-            cookies_from_browser="chrome",
+            cookies_from_browser=None if metadata.platform == "bilibili" else "chrome",
             cookies_file=cookies_file,
             filename_stem=filename_stem,
             format_selector=format_selector,
@@ -308,7 +308,11 @@ class YtDlpService:
         if self._uses_embedded_ytdlp():
             return self._download_with_embedded_ytdlp(request)
         command = self.build_command(request)
-        completed = self._run_download_command(command)
+        try:
+            completed = self._run_download_command(command)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "").strip()
+            raise RuntimeError(f"视频下载失败: {detail[-500:] or 'yt-dlp 未提供错误详情'}") from exc
         output_path = completed.stdout.strip().splitlines()[-1]
         return self.infer_extension(output_path), output_path
 

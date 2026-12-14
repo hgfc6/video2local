@@ -35,6 +35,8 @@ class MainController:
         configured_sources = getattr(self.engine, "resolver_sources", None)
         if configured_sources:
             self.resolver_sources = tuple(configured_sources)
+        if getattr(self.engine, "output_root_selected", False):
+            self.output_dir_text = str(self.engine.output_root)
         if hasattr(self.engine, "set_active_platform"):
             self.engine.set_active_platform(self.platform_mode)
 
@@ -156,6 +158,12 @@ class MainController:
         target = Path(text).expanduser()
         if not target.is_dir():
             raise ValueError("输出目录不存在或不可用，请重新选择")
+        target = target.resolve()
+        if str(target) != self.output_dir_text and hasattr(self.engine, "remember_output_root"):
+            try:
+                self.engine.remember_output_root(target)
+            except OSError as exc:
+                raise ValueError(f"无法保存输出目录设置: {exc}") from exc
         if hasattr(self.engine, "set_output_root"):
             self.engine.set_output_root(target)
         self.output_dir_text = str(target)

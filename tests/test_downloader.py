@@ -261,6 +261,24 @@ def test_download_selected_audio_video_format_uses_refreshed_windows_path(tmp_pa
     assert "--ffmpeg-location" in command_mock.call_args.args[0]
 
 
+def test_bilibili_anonymous_download_does_not_read_regular_chrome(tmp_path: Path) -> None:
+    service = YtDlpService(binary_name="yt-dlp")
+    metadata = VideoMetadata(platform="bilibili", source_type=SourceType.SHARE_LINK, video_id="BV123", title="测试", author_name="作者", page_url="https://www.bilibili.com/video/BV123", download_url="https://www.bilibili.com/video/BV123")
+    completed = CompletedProcess(args=["yt-dlp"], returncode=0, stdout=str(tmp_path / "output.mp4"), stderr="")
+    with patch.object(service, "_run_download_command", return_value=completed) as command_mock:
+        service.download(metadata, tmp_path)
+    assert "--cookies-from-browser" not in command_mock.call_args.args[0]
+
+
+def test_bilibili_download_shows_ytdlp_error(tmp_path: Path) -> None:
+    import subprocess
+    service = YtDlpService(binary_name="yt-dlp")
+    metadata = VideoMetadata(platform="bilibili", source_type=SourceType.SHARE_LINK, video_id="BV123", title="测试", author_name="作者", page_url="https://www.bilibili.com/video/BV123", download_url="https://www.bilibili.com/video/BV123")
+    with patch.object(service, "_run_download_command", side_effect=subprocess.CalledProcessError(1, ["yt-dlp"], stderr="ERROR: format unavailable")):
+        with pytest.raises(RuntimeError, match="format unavailable"):
+            service.download(metadata, tmp_path)
+
+
 def test_download_direct_media_url_writes_mp4_file_without_yt_dlp(tmp_path: Path) -> None:
     service = YtDlpService(binary_name="yt-dlp")
     metadata = VideoMetadata(

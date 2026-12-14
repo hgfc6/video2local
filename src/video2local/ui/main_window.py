@@ -38,66 +38,69 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self._rendered_results_revision = -1
         self.setWindowTitle("Video2Local")
-        self.resize(1440, 800)
+        self.resize(1280, 760)
         self.setStyleSheet(
             """
-            QMainWindow { background: #f7f5ef; }
-            QWidget { color: #1f2937; font-size: 13px; }
+            QMainWindow { background: #edf2ef; }
+            QWidget { color: #213831; font-family: "Microsoft YaHei UI", "Microsoft YaHei"; font-size: 13px; }
             QGroupBox {
-                background: rgba(255, 255, 252, 0.97);
-                border: 1px solid #ddd4c1;
-                border-radius: 14px;
-                margin-top: 12px;
-                padding-top: 10px;
+                background: #ffffff;
+                border: 1px solid #d7e2db;
+                border-radius: 12px;
+                margin-top: 10px;
+                padding-top: 8px;
                 font-weight: 600;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 left: 16px;
                 padding: 0 8px;
-                color: #7b6248;
+                color: #315b4d;
             }
-            QLabel#heroTitle { font-size: 22px; font-weight: 700; color: #25403b; }
-            QLabel#heroBody { color: #5f6b68; line-height: 1.5; }
-            QLabel#sectionHint { color: #667085; padding-bottom: 6px; }
+            QLabel#heroTitle { font-size: 23px; font-weight: 700; color: #164b3b; }
+            QLabel#heroBody { color: #6c8176; }
+            QLabel#sectionHint { color: #718078; padding-bottom: 3px; }
             QLabel#statusChip {
-                background: #fcfbf7;
-                border: 1px solid #e5ddcd;
-                border-radius: 10px;
-                padding: 7px 10px;
+                background: #f4f8f5;
+                border: 1px solid #dce8df;
+                border-radius: 8px;
+                padding: 5px 8px;
             }
-            QLineEdit {
+            QLineEdit, QComboBox {
                 background: white;
-                border: 1px solid #d8d0bf;
-                border-radius: 12px;
-                padding: 9px 12px;
+                border: 1px solid #cbdcd0;
+                border-radius: 8px;
+                padding: 6px 9px;
                 min-height: 18px;
             }
+            QLineEdit:focus, QComboBox:focus { border: 1px solid #43806a; }
             QTableWidget {
                 background: white;
-                border: 1px solid #d8d0bf;
-                border-radius: 14px;
-                gridline-color: #ece4d3;
+                border: 1px solid #dce8df;
+                border-radius: 8px;
+                gridline-color: #edf2ee;
+                selection-background-color: #d8ebe0;
+                selection-color: #173e30;
             }
             QTableWidget QScrollBar:vertical {
-                background: #ece3d1;
+                background: #e8f0ea;
                 width: 16px;
                 margin: 2px;
                 border-radius: 8px;
             }
             QTableWidget QScrollBar::handle:vertical {
-                background: #aa8f6d;
+                background: #92ad9d;
                 min-height: 28px;
                 border-radius: 8px;
             }
             QTableWidget QScrollBar:horizontal {
-                background: #ece3d1;
+                background: #e8f0ea;
                 height: 16px;
                 margin: 2px;
                 border-radius: 8px;
             }
             QTableWidget QScrollBar::handle:horizontal {
-                background: #aa8f6d;
+                background: #92ad9d;
                 min-width: 28px;
                 border-radius: 8px;
             }
@@ -109,44 +112,40 @@ class MainWindow(QMainWindow):
                 border: none;
             }
             QHeaderView::section {
-                background: #f7f3ea;
+                background: #f3f8f4;
                 border: none;
-                border-bottom: 1px solid #e7decc;
-                padding: 10px 8px;
+                border-bottom: 1px solid #dce8df;
+                padding: 8px 6px;
                 font-weight: 600;
             }
             QPushButton {
-                background: #d57a4a;
+                background: #d17952;
                 color: white;
                 border: none;
-                border-radius: 12px;
-                padding: 9px 14px;
+                border-radius: 8px;
+                padding: 7px 10px;
                 font-weight: 600;
                 min-height: 18px;
             }
-            QPushButton:hover { background: #c86b3e; }
-            QPushButton#secondaryButton { background: #eef1e8; color: #41544a; }
-            QPushButton#secondaryButton:hover { background: #e2e8dc; }
-            QPushButton#accentButton { background: #2f6c5d; }
-            QPushButton#accentButton:hover { background: #285b4f; }
-            QPushButton#platformButton { background: #ece8dc; color: #58645d; min-width: 104px; }
-            QPushButton#platformButton:checked { background: #254f45; color: white; }
+            QPushButton:hover { background: #b9603b; }
+            QPushButton#secondaryButton { background: #edf4ef; color: #315b4d; }
+            QPushButton#secondaryButton:hover { background: #dcebe0; }
+            QPushButton#accentButton { background: #26745a; }
+            QPushButton#accentButton:hover { background: #1b5f47; }
+            QPushButton#platformButton { background: #e5eee7; color: #567163; min-width: 90px; }
+            QPushButton#platformButton:checked { background: #1d6049; color: white; }
             QFrame#panelCard {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #fffdf8, stop:1 #f4efe4);
-                border: 1px solid #ddd4c1;
-                border-radius: 14px;
-            }
-            QFrame#statusBar {
-                background: #fffdf8;
-                border: 1px solid #ddd4c1;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ffffff, stop:1 #e6f2e9);
+                border: 1px solid #d7e2db;
                 border-radius: 12px;
             }
-            QSplitter::handle {
-                background: #ebe4d5;
-                width: 6px;
-                margin: 8px 2px;
-                border-radius: 3px;
+            QFrame#statusBar {
+                background: #ffffff;
+                border: 1px solid #d7e2db;
+                border-radius: 10px;
             }
+            QSplitter::handle { background: #dce8df; border-radius: 3px; }
+            QPlainTextEdit { background: #f7faf8; border: 1px solid #dce8df; border-radius: 8px; padding: 6px; }
             QCheckBox {
                 spacing: 8px;
                 color: #425466;
@@ -178,6 +177,8 @@ class MainWindow(QMainWindow):
         self.output_dir_button.clicked.connect(self.handle_choose_output_dir)
         self.flat_output_checkbox = QCheckBox("直接下载到所选目录，不再分平台/作者子目录")
         self.flat_output_checkbox.setChecked(self.controller.flat_output_enabled)
+        self.flat_output_checkbox.setText("直接保存到输出目录")
+        self.flat_output_checkbox.setToolTip("不按平台和作者创建子目录")
         self.limit_input = QLineEdit(self.controller.sync_limit_text)
         self.limit_input.setPlaceholderText("留空至末尾")
         self.start_input = QLineEdit(self.controller.sync_start_text)
@@ -257,6 +258,11 @@ class MainWindow(QMainWindow):
         self.summary_label.setObjectName("statusChip")
         for label in (self.status_label, self.source_label, self.detail_label, self.summary_label):
             label.setWordWrap(True)
+            label.setMaximumHeight(54)
+            label.setMinimumWidth(0)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status_label.setMinimumWidth(110)
+        self.source_label.setMinimumWidth(110)
 
         hero_layout = QVBoxLayout()
         hero_layout.setContentsMargins(16, 12, 16, 12)
@@ -274,7 +280,6 @@ class MainWindow(QMainWindow):
         output_row.addWidget(QLabel("输出目录"))
         output_row.addWidget(self.output_dir_input, 1)
         output_row.addWidget(self.output_dir_button)
-        output_row.addWidget(self.flat_output_checkbox)
         hero_layout.addLayout(output_row)
         hero_card = QFrame()
         hero_card.setObjectName("panelCard")
@@ -297,8 +302,9 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(self.retry_input, 1, 1)
         settings_layout.addWidget(QLabel("同名文件"), 2, 0)
         settings_layout.addWidget(self.collision_combo, 2, 1)
+        settings_layout.addWidget(self.flat_output_checkbox, 3, 0, 1, 2)
         self.resolver_label = QLabel("抖音解析来源")
-        settings_layout.addWidget(self.resolver_label, 3, 0, 1, 2)
+        settings_layout.addWidget(self.resolver_label, 4, 0, 1, 2)
         resolver_row = QGridLayout()
         resolver_row.setContentsMargins(0, 0, 0, 0)
         resolver_row.setSpacing(8)
@@ -307,11 +313,12 @@ class MainWindow(QMainWindow):
         resolver_row.addWidget(self.kukutool_resolver_checkbox, 2, 0)
         self.resolver_widget = QWidget()
         self.resolver_widget.setLayout(resolver_row)
-        settings_layout.addWidget(self.resolver_widget, 4, 0, 1, 2)
+        settings_layout.addWidget(self.resolver_widget, 5, 0, 1, 2)
         self.bilibili_resolver_hint = QLabel("Bilibili 固定使用原生解析和登录 cookies")
         self.bilibili_resolver_hint.setObjectName("sectionHint")
         self.bilibili_resolver_hint.setVisible(False)
-        settings_layout.addWidget(self.bilibili_resolver_hint, 5, 0, 1, 2)
+        self.bilibili_resolver_hint.setWordWrap(True)
+        settings_layout.addWidget(self.bilibili_resolver_hint, 6, 0, 1, 2)
         settings_group.setLayout(settings_layout)
 
         self.sync_group = QGroupBox("批量同步")
@@ -320,6 +327,7 @@ class MainWindow(QMainWindow):
         sync_layout.setSpacing(8)
         self.sync_hint = QLabel("打开抖音收藏页或作者作品页。先检查当前页面，再下载首个样本确认链路。")
         self.sync_hint.setObjectName("sectionHint")
+        self.sync_hint.setWordWrap(True)
         sync_layout.addWidget(self.sync_hint)
         sync_buttons = QGridLayout()
         sync_buttons.setHorizontalSpacing(8)
@@ -360,8 +368,7 @@ class MainWindow(QMainWindow):
         self.results_group.setLayout(results_layout)
 
         sidebar = QWidget()
-        sidebar.setMinimumWidth(360)
-        sidebar.setMaximumWidth(460)
+        sidebar.setMinimumWidth(0)
         sidebar_layout = QVBoxLayout()
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(10)
@@ -371,38 +378,43 @@ class MainWindow(QMainWindow):
         sidebar_layout.addStretch(1)
         sidebar.setLayout(sidebar_layout)
 
-        results_panel = QWidget()
-        results_panel_layout = QVBoxLayout()
-        results_panel_layout.setContentsMargins(0, 0, 0, 0)
-        results_panel_layout.setSpacing(10)
-        results_panel_layout.addWidget(self.results_group, 1)
+        sidebar_scroll = QScrollArea()
+        sidebar_scroll.setObjectName("sidebarScroll")
+        sidebar_scroll.setWidgetResizable(True)
+        sidebar_scroll.setFrameShape(QFrame.NoFrame)
+        sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sidebar_scroll.setMinimumWidth(320)
+        sidebar_scroll.setMaximumWidth(410)
+        sidebar_scroll.setWidget(sidebar)
+
+        log_group = QGroupBox("处理日志")
+        log_layout = QVBoxLayout()
+        log_layout.setContentsMargins(12, 14, 12, 12)
         self.activity_log_view = QPlainTextEdit()
         self.activity_log_view.setReadOnly(True)
         self.activity_log_view.setPlaceholderText("解析和下载过程将在这里显示")
         self.activity_log_view.setMinimumHeight(120)
-        self.activity_log_view.setMaximumHeight(150)
-        results_panel_layout.addWidget(QLabel("处理日志"))
-        results_panel_layout.addWidget(self.activity_log_view)
-        results_panel.setLayout(results_panel_layout)
+        log_layout.addWidget(self.activity_log_view)
+        log_group.setLayout(log_layout)
+
+        results_panel = QSplitter(Qt.Vertical)
+        results_panel.setObjectName("resultsSplitter")
+        results_panel.setChildrenCollapsible(False)
+        results_panel.setHandleWidth(6)
+        results_panel.addWidget(self.results_group)
+        results_panel.addWidget(log_group)
+        results_panel.setStretchFactor(0, 3)
+        results_panel.setStretchFactor(1, 1)
+        results_panel.setSizes([440, 170])
 
         workbench = QSplitter(Qt.Horizontal)
         workbench.setChildrenCollapsible(False)
-        workbench.addWidget(sidebar)
+        workbench.setHandleWidth(6)
+        workbench.addWidget(sidebar_scroll)
         workbench.addWidget(results_panel)
         workbench.setStretchFactor(0, 0)
         workbench.setStretchFactor(1, 1)
         workbench.setSizes([340, 900])
-
-        body_container = QWidget()
-        body_layout = QVBoxLayout()
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.addWidget(workbench)
-        body_container.setLayout(body_layout)
-        body_scroll = QScrollArea()
-        body_scroll.setWidgetResizable(True)
-        body_scroll.setFrameShape(QFrame.NoFrame)
-        body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        body_scroll.setWidget(body_container)
 
         status_bar = QFrame()
         status_bar.setObjectName("statusBar")
@@ -416,6 +428,8 @@ class MainWindow(QMainWindow):
         status_layout.addWidget(self.open_downloads_button, 1, 2)
         status_layout.addWidget(self.summary_button, 1, 3)
         status_layout.addWidget(self.diagnostics_button, 1, 4)
+        status_layout.setColumnStretch(0, 1)
+        status_layout.setColumnStretch(1, 1)
         status_layout.setColumnStretch(2, 1)
         status_bar.setLayout(status_layout)
 
@@ -423,7 +437,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(10)
         layout.addWidget(hero_card)
-        layout.addWidget(body_scroll, 1)
+        layout.addWidget(workbench, 1)
         layout.addWidget(status_bar)
         root = QWidget()
         root.setLayout(layout)
@@ -565,6 +579,8 @@ class MainWindow(QMainWindow):
         self.source_label.setText(self.controller.source_text)
         self.detail_label.setText(self.controller.detail_text)
         self.summary_label.setText(self.controller.summary_text)
+        for label in (self.status_label, self.source_label, self.detail_label, self.summary_label):
+            label.setToolTip(label.text())
         self.refresh_results_table()
 
     def refresh_results_table(self) -> None:

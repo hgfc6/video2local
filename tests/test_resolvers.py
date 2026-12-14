@@ -1,13 +1,15 @@
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 from video2local.browser import DouyinPublicSession, DouyinSignedSession, KukutoolSession
 from video2local.config import AppSettings
-from video2local.domain import VideoVariant
+from video2local.domain import SourceType, VideoVariant
 from video2local.resolvers import CdnDouyinResolver, KukutoolResolver, NativeDouyinResolver, ResolverChain, SharePayloadResolution
+from video2local.app_runtime import AppRuntime
 
 
 @dataclass
@@ -190,6 +192,56 @@ def test_cdn_accepts_valid_video_redirects_only(tmp_path: Path, url: str, conten
         else:
             with pytest.raises(RuntimeError):
                 resolver.resolve_variants_from_payload(payload)
+
+
+def test_cdn_temporary_failure_retries_without_affecting_native_results(tmp_path: Path) -> None:
+    runtime = AppRuntime(AppSettings.default_for_root(tmp_path))
+    runtime.set_resolver_sources(("native", "cdn"))
+    payload = {"aweme_detail": {"aweme_id": "123", "desc": "测试", "author": {"nickname": "作者"}, "video": {"play_addr": {"uri": "vid"}, "bit_rate": [{"gear_name": "hd", "play_addr": {"url_list": ["https://example.com/native.mp4"], "data_size": 100}}]}}}
+    cdn_variant = VideoVariant("cdn_default", "原始高码率", "unknown", None, 200, None, None, "https://cdn.example.com/video.mp4", provider_id="cdn")
+    temporary_error = RuntimeError("CDN 暂时不可用")
+    temporary_error.__cause__ = URLError("connection reset")
+    with patch.object(CdnDouyinResolver, "resolve_variants_from_payload", side_effect=[temporary_error, [cdn_variant]]) as resolve:
+        with patch("video2local.app_runtime.time.sleep"):
+            _, _, source, variants = runtime._resolve_douyin_variants(page_url="https://www.douyin.com/video/123", source_type=SourceType.SHARE_LINK, native_detail_loader=lambda: ("https://www.douyin.com/video/123", payload))
+    assert resolve.call_count == 2
+    assert source == "native + cdn"
+    assert {variant.provider_id for variant in variants} == {"native", "cdn"}
+    assert any("秒后重试" in message for message in runtime.activity_log)
+
+
+def test_cdn_retries_access_denied_with_backoff(tmp_path: Path) -> None:
+    runtime = AppRuntime(AppSettings.default_for_root(tmp_path))
+    denied = RuntimeError("CDN 拒绝访问")
+    denied.__cause__ = HTTPError("https://example.com", 403, "forbidden", {}, None)
+    with patch.object(CdnDouyinResolver, "resolve_variants_from_payload", side_effect=denied) as resolve:
+        with patch("video2local.app_runtime.time.sleep") as sleep:
+            with pytest.raises(RuntimeError, match="拒绝访问"):
+                runtime._resolve_cdn_variants({}, "123")
+    assert resolve.call_count == 3
+    assert [call.args[0] for call in sleep.call_args_list] == [2, 4]
+
+
+def test_cdn_respects_retry_after_for_rate_limit(tmp_path: Path) -> None:
+    runtime = AppRuntime(AppSettings.default_for_root(tmp_path))
+    failure = RuntimeError("CDN HTTP 429")
+    failure.__cause__ = HTTPError("https://example.com", 429, "rate limited", {"Retry-After": "10"}, None)
+    variant = VideoVariant("cdn_default", "原始高码率", "unknown", None, 200, None, None, "https://cdn.example.com/video.mp4", provider_id="cdn")
+    with patch.object(CdnDouyinResolver, "resolve_variants_from_payload", side_effect=[failure, [variant]]):
+        with patch("video2local.app_runtime.time.sleep") as sleep:
+            assert runtime._resolve_cdn_variants({}, "123") == [variant]
+    sleep.assert_called_once_with(10)
+
+
+def test_cdn_retries_one_not_found_response(tmp_path: Path) -> None:
+    runtime = AppRuntime(AppSettings.default_for_root(tmp_path))
+    failure = RuntimeError("CDN HTTP 404")
+    failure.__cause__ = HTTPError("https://example.com", 404, "not found", {}, None)
+    variant = VideoVariant("cdn_default", "原始高码率", "unknown", None, 200, None, None, "https://cdn.example.com/video.mp4", provider_id="cdn")
+    with patch.object(CdnDouyinResolver, "resolve_variants_from_payload", side_effect=[failure, [variant]]) as resolve:
+        with patch("video2local.app_runtime.time.sleep"):
+            assert runtime._resolve_cdn_variants({}, "123") == [variant]
+    assert resolve.call_count == 2
 
 
 def test_kukutool_resolver_returns_variants_without_opening_a_native_metadata_page(tmp_path: Path) -> None:
